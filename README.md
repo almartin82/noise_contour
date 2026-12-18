@@ -4,11 +4,13 @@
 
 `docs/index.html` is an interactive walkthrough of the project. It starts with one reading at one monitor and builds up to the full noise surface and a year by year check of how accurate it is. Open the file in a browser, or serve the `docs/` folder with GitHub Pages.
 
-`fetch_report_readings.R` pulls newer readings (through 2025) and monitor locations out of the city's noise reports into `input/anms_report_readings.csv` and `input/monitor_locations.csv`. It needs the `pdftotext` command.
+`fetch_report_readings.R` pulls annual and monthly readings (2008 through 2025) and monitor locations out of the city's noise reports into `input/anms_report_readings.csv` and `input/monitor_locations.csv`. It needs the `pdftotext` command.
 
 `build_tutorial_data.R` builds the data behind that page from the files in `input/`, so it runs without CCAO database access (`Rscript build_tutorial_data.R`, needs `sf`, `gstat`, `dplyr`, `tidyr` and `jsonlite`).
 
-`address_card.R` makes two images for any address inside the study areas: a summary card with the modeled noise level, and a step by step picture of how that number is made. Run `Rscript address_card.R "5700 S Cicero Ave, Chicago, IL 60638"`, or add `--latlon 41.7868,-87.7416` to place the address yourself instead of sending it to the US Census geocoder. Images land in `output/address_cards/`, which git ignores. It also needs `ggplot2`, `ggrepel`, `patchwork` and `ragg`.
+`docs/address.html` is an address lookup page: type an address near either airport and it shows the modeled noise there, month by month back to 2008, with a range. It runs a newer model than the walkthrough does. `build_address_model.R` fits and scores that model (monthly readings, a runway-direction term, an allowance for reading error, no assumed points) and writes `docs/model.js`; `docs/noise_math.js` is the same arithmetic for the browser. Hiding one monitor at a time, it misses an annual figure by about 3.6 DNL, against about 4.3 for the original method on the same 746 monitor-years. `fetch_report_readings.R` also writes the runway table it needs, `input/runways.csv`.
+
+`address_card.R` (still on the earlier model, so its numbers differ from the lookup page) makes two images for any address inside the study areas: a summary card with the modeled noise level, and a step by step picture of how that number is made. Run `Rscript address_card.R "5700 S Cicero Ave, Chicago, IL 60638"`, or add `--latlon 41.7868,-87.7416` to place the address yourself instead of sending it to the US Census geocoder. Images land in `output/address_cards/`, which git ignores. It also needs `ggplot2`, `ggrepel`, `patchwork` and `ragg`.
 
 ## Overview
 

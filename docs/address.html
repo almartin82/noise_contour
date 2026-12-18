@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport noise at your address: O'Hare and Midway</title>
+<meta name="description" content="Type a Chicago-area address and see an estimate of aircraft noise there, month by month back to 2008, built from the city's noise monitors.">
+<style>
+:root {
+  color-scheme: light;
+  --plane: #f9f9f9; --surface: #ffffff;
+  --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--plane); color: var(--ink);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 820px; margin: 0 auto; padding: 48px 20px 96px; }
+h1 { font-size: 34px; line-height: 1.2; margin: 0 0 16px; letter-spacing: -0.01em; }
+h2 { font-size: 24px; line-height: 1.25; margin: 56px 0 12px; }
+p { margin: 0 0 16px; }
+a { color: #1757ac; }
+.lede { font-size: 19px; }
+.note { font-size: 13.5px; color: var(--ink2); margin: 0 0 16px; }
+form { display: flex; gap: 10px; flex-wrap: wrap; margin: 24px 0 8px; }
+form input { flex: 1 1 320px; font: inherit; padding: 10px 12px; border: 1px solid var(--axis); border-radius: 8px; background: #fff; }
+form button { font: inherit; font-weight: 600; padding: 10px 18px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; cursor: pointer; }
+form button:disabled { opacity: .5; cursor: default; }
+#status { font-size: 14.5px; min-height: 1.6em; margin: 0 0 8px; }
+#status.bad { color: #b3261e; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 22px; margin: 16px 0 12px; }
+.where { font-size: 14px; color: var(--ink2); margin: 0 0 6px; }
+.hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 4px; }
+.hero .num { font-size: 76px; font-weight: 680; line-height: 1; letter-spacing: -0.02em; }
+.hero .unit { font-size: 20px; font-weight: 600; }
+.range { font-size: 15px; margin: 0 0 14px; }
+.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 18px; }
+@media (max-width: 720px) { .split { grid-template-columns: 1fr; } .hero .num { font-size: 60px; } }
+.figtitle { font-weight: 600; font-size: 15px; margin: 0 0 2px; }
+.figsub { font-size: 13px; color: var(--ink2); margin: 0 0 8px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg text { font-family: inherit; fill: var(--ink2); font-size: 11.5px; }
+#map { cursor: crosshair; border-radius: 8px; background: #f6f5f2; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink2); font-weight: 500; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; font-size: 14px; margin: 0 0 14px; }
+dt { color: var(--ink2); } dd { margin: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink2); margin: 8px 0 0; align-items: center; }
+.legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.ramp { height: 10px; width: 150px; border-radius: 2px; border: 1px solid var(--border);
+  background: linear-gradient(90deg, #f4f8fe 0%, #cce3fd 20%, #84b9f3 37%, #338ced 54%, #1757ac 77%, #0e3d7e 100%); }
+ul { padding-left: 22px; margin: 0 0 16px; } li { margin-bottom: 6px; }
+code { font-size: 0.9em; background: #efefef; padding: 1px 5px; border-radius: 4px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Airport noise at your address: O'Hare and Midway</h1>
+
+<p class="lede">Type a Chicago-area address and this page estimates the aircraft noise there, month by month back to 2008. It's built from the city's 56 permanent noise monitors and a model that fills in the space between them. The number is an estimate and not a measurement, so it comes with a range.</p>
+
+<form id="form">
+  <input id="addr" type="text" placeholder="5700 S Cicero Ave, Chicago, IL" autocomplete="street-address" aria-label="Street address">
+  <button id="go" type="submit">Look it up</button>
+</form>
+<p id="status" role="status"></p>
+<p class="note">The address goes from your browser to the US Census geocoder to find its location, and nowhere else. If you'd rather not send it, click the map below.</p>
+
+<div class="card">
+  <div id="result" hidden>
+    <p class="where" id="where"></p>
+    <div class="hero"><span class="num" id="num"></span><span class="unit" id="unit"></span></div>
+    <p class="range" id="range"></p>
+    <dl id="facts"></dl>
+  </div>
+  <p class="note" id="scale">DNL is a day-night average sound level in decibels, with flights between 10 pm and 7 am counted 10 dB louder. The FAA treats 65 DNL as significant aircraft noise. For scale, it describes a quiet suburban street as about 50.</p>
+
+  <div class="split">
+    <div>
+      <p class="figtitle">The modeled surface, and where you are on it</p>
+      <p class="figsub" id="mapsub"></p>
+      <svg id="map" role="img" aria-label="Map of modeled aircraft noise around O'Hare and Midway"></svg>
+      <div class="legend">
+        <span>45 DNL</span><span class="ramp"></span><span>80 DNL</span>
+        <span><i style="width:10px;height:10px;border-radius:50%;border:1px solid #333;background:#84b9f3"></i>monitor</span>
+        <span><i style="width:16px;height:0;border-top:2.5px solid #333"></i>runway</span>
+        <span><i style="width:16px;height:0;border-top:1.5px dashed #888"></i>area covered</span>
+      </div>
+    </div>
+    <div id="side" hidden>
+      <p class="figtitle">Which monitors the estimate leans on</p>
+      <p class="figsub">Weights for the headline figure. They add to 100% across all monitors; a negative weight means the model is correcting for monitors that overlap.</p>
+      <table id="weights"></table>
+    </div>
+  </div>
+
+  <div id="chartwrap" hidden style="margin-top:26px">
+    <p class="figtitle">Modeled noise at this spot, 2008 to 2025</p>
+    <p class="figsub">The orange line is the trailing 12 months, with the model's 95% range shaded around it. Gray is single months, and the dashed line is 65 DNL. Ticks along the top mark O'Hare runways opening and closing. A break in a line means the city's data for that stretch is missing or unusable.</p>
+    <svg id="chart" role="img" aria-label="Chart of modeled noise at this location over time"></svg>
+  </div>
+</div>
+
+<h2>How the number is made</h2>
+
+<p>This started as <a href="https://github.com/Deckart2/noise_contour">Gabe Morrison's 2022 project</a> for the Cook County Assessor's Office, which turned monitor readings into a noise surface for property assessment. The <a href="index.html">walkthrough page</a> builds that method up from a single reading, one step at a time. This page runs an extended version of it:</p>
+
+<ul>
+  <li>It uses monthly readings back to 2008. The city's year-end reports print twelve monthly values for each monitor, which comes to 9,940 readings across both airports. The original used one figure per monitor per year.</li>
+  <li>The model knows where the runways are, and which ones were open in each month, so noise can stretch along the flight paths. The original let it spread evenly in every direction.</li>
+  <li>Readings are allowed to be a little off. A single monthly reading scatters by about 1.6 DNL at O'Hare and 2.2 at Midway on its own, after taking out the monitor's yearly level and the swings the whole airport shares. The model treats that as possible error. I think it's an upper bound, since some of that scatter is real.</li>
+  <li>The assumed points are gone. The original anchored its surface with invented values (90 DNL at each airport, 50 at the edges of the map), and once the runways were in the model those made it less accurate.</li>
+</ul>
+
+<p>The headline is a trailing 12-month figure because DNL is defined as an annual average, and that's what the FAA's 65 line refers to. Single months swing with wind and runway use, so they're drawn but not headlined.</p>
+
+<h2>How wrong is it?</h2>
+
+<p>There's no microphone at your address, so nobody can grade the number directly. The test is to hide one monitor, guess it from the others, and compare. Over 746 monitor-years from 2008 to 2025, the typical miss on an annual figure is about 3.6 DNL. The original method misses by about 4.3 on the same data, and the new one is closer in every year. About 94% of hidden readings land inside the model's 95% range, so I think the ranges are about right.</p>
+
+<table id="score"></table>
+<p class="note" style="margin-top:8px">Typical miss is the root mean square error, in DNL, when each monitor is hidden in turn. Monitor-years need twelve usable months to be counted.</p>
+
+<p>To be candid about the limits:</p>
+<ul>
+  <li>The loudest spots are still the hardest. The loudest O'Hare monitor gets guessed about 7 DNL too low when it's hidden.</li>
+  <li>I picked this version from 16 variants on that same test, so the real gain is probably a bit smaller than it looks.</li>
+  <li>The model sees runways, not flight tracks. It doesn't know which runways run at night or where planes turn after takeoff.</li>
+  <li>It only covers the area around the monitors (the dashed outlines). Outside them the page won't give a number.</li>
+  <li>Seven newer O'Hare monitors are placed from the city's map, good to roughly 250 feet. The city doesn't publish their coordinates.</li>
+  <li>Four of Midway's reports (2009, 2010, 2021, 2022) print a quarter's months twice or don't add up. Those months are left out and not patched, which is why lines near Midway have gaps.</li>
+  <li>This isn't the FAA's official noise contour and shouldn't stand in for one.</li>
+</ul>
+
+<h2>Sources</h2>
+<ul>
+  <li>Readings: Chicago Department of Aviation, Airport Noise Management System reports for <a href="https://www.flychicago.com/community/ORDnoise/ANMS/Pages/ANMSreports.aspx">O'Hare</a> and <a href="https://www.flychicago.com/community/MDWnoise/ANMS/Pages/ANMSreports.aspx">Midway</a>.</li>
+  <li>Runway coordinates: <a href="https://ourairports.com/data/">OurAirports</a>. Opening and closing dates from FAA and city announcements.</li>
+  <li>Code and data: <a href="https://github.com/almartin82/noise_contour">github.com/almartin82/noise_contour</a>, a fork of Gabe's repo. The model is in <code>build_address_model.R</code>.</li>
+</ul>
+<p class="note">Built by Andy Martin on top of Gabe Morrison's work. <span id="built"></span></p>
+
+</main>
+
+<script src="model.js"></script>
+<script src="noise_math.js"></script>
+<script>
+"use strict";
+const M = window.MODEL, N = NoiseMath(M);
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const MONTHS = Object.keys(M.monthly).sort();
+const TRAIL = Object.keys(M.trailing).sort();
+const LAST = TRAIL[TRAIL.length - 1];
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const label = ym => MON[+ym.slice(5) - 1] + " " + ym.slice(0, 4);
+const f1 = v => v.toFixed(1);
+const miles = ft => ft / 5280;
+const compass = (dx, dy) => ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"][((Math.round(Math.atan2(dx, dy) * 180 / Math.PI / 22.5) % 16) + 16) % 16];
+const monName = m => m.airport === "ohare" && m.community ? m.community + " (#" + m.site + ")" : (m.airport === "midway" ? "Midway" : "O'Hare") + " monitor #" + m.site;
+
+// colour ramp shared by the surface and the monitor dots
+const STOPS = [[45,[244,248,254]],[52,[204,227,253]],[58,[132,185,243]],[64,[51,140,237]],[72,[23,87,172]],[80,[14,61,126]]];
+function rgb(v) {
+  v = Math.max(45, Math.min(80, v));
+  for (let i = 1; i < STOPS.length; i++) if (v <= STOPS[i][0]) {
+    const a = STOPS[i - 1], b = STOPS[i], t = (v - a[0]) / (b[0] - a[0]);
+    return a[1].map((c, k) => Math.round(c + t * (b[1][k] - c)));
+  }
+  return STOPS[STOPS.length - 1][1];
+}
+const css = v => "rgb(" + rgb(v).join(",") + ")";
+
+// ---- map -----------------------------------------------------------------
+const allPts = M.boxes.ohare.concat(M.boxes.midway);
+const X0 = Math.min(...allPts.map(p => p[0])) - 6000, X1 = Math.max(...allPts.map(p => p[0])) + 6000;
+const Y0 = Math.min(...allPts.map(p => p[1])) - 6000, Y1 = Math.max(...allPts.map(p => p[1])) + 6000;
+const MW = 520, MH = Math.round(MW * (Y1 - Y0) / (X1 - X0));
+const sx = x => (x - X0) / (X1 - X0) * MW, sy = y => (Y1 - y) / (Y1 - Y0) * MH;
+const path = ring => "M" + ring.map(p => sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join("L") + "Z";
+const map = $("map"); map.setAttribute("viewBox", `0 0 ${MW} ${MH}`);
+let pinLayer;
+function drawMap() {
+  // surface for the latest trailing window, on a coarse grid, only inside the covered areas
+  const step = 1300, cw = Math.ceil((X1 - X0) / step), ch = Math.ceil((Y1 - Y0) / step);
+  const cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(cw, ch);
+  for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+    const x = X0 + (i + .5) * step, y = Y1 - (j + .5) * step;
+    if (!N.areas(x, y).length) continue;
+    const p = N.predict("trailing", LAST, x, y, [], false); if (!p) continue;
+    const c = rgb(p.pred), k = 4 * (j * cw + i);
+    img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  el("clipPath", { id: "clip" }, el("defs", {}, map)).appendChild(el("rect", { x: 0, y: 0, width: MW, height: MH }));
+  const g = el("g", { "clip-path": "url(#clip)" }, map);
+  el("image", { href: cv.toDataURL(), x: 0, y: 0, width: cw * step / (X1 - X0) * MW, height: ch * step / (Y1 - Y0) * MH, preserveAspectRatio: "none" }, g);
+  for (const r of M.county) el("path", { d: path(r), fill: "none", stroke: "#bdbdbd", "stroke-width": .7 }, g);
+  for (const k of ["ohare", "midway"]) el("path", { d: path(M.boxes[k]), fill: "none", stroke: "#888", "stroke-width": 1, "stroke-dasharray": "4 3" }, g);
+  for (const r of N.activeRunways(LAST)) el("line", { x1: sx(r.ax), y1: sy(r.ay), x2: sx(r.bx), y2: sy(r.by), stroke: "#222", "stroke-width": 2.2, "stroke-linecap": "round" }, g);
+  const P = N.period("trailing", LAST);
+  for (const q of P.pts) {
+    const c = el("circle", { cx: sx(q.m.x), cy: sy(q.m.y), r: 3.6, fill: css(q.y), stroke: "#333", "stroke-width": .7 }, g);
+    el("title", {}, c, `${monName(q.m)}: ${f1(q.y)} DNL, 12 months through ${label(LAST)}`);
+  }
+  const ob = M.boxes.ohare, mb = M.boxes.midway;
+  el("text", { x: sx(Math.min(...ob.map(p => p[0]))) + 6, y: sy(Math.max(...ob.map(p => p[1]))) - 5 }, map, "O'Hare");
+  el("text", { x: sx(Math.min(...mb.map(p => p[0]))) + 6, y: sy(Math.min(...mb.map(p => p[1]))) + 14 }, map, "Midway");
+  pinLayer = el("g", {}, map);
+  $("mapsub").textContent = `Trailing 12 months through ${label(LAST)}. Click anywhere inside the dashed outlines to move the pin.`;
+}
+map.addEventListener("click", ev => {
+  const r = map.getBoundingClientRect();
+  const x = X0 + (ev.clientX - r.left) / r.width * (X1 - X0), y = Y1 - (ev.clientY - r.top) / r.height * (Y1 - Y0);
+  const ll = N.toLonLat(x, y);
+  locate(ll[0], ll[1], null);
+});
+
+// ---- result --------------------------------------------------------------
+function say(msg, bad) { const s = $("status"); s.textContent = msg; s.className = bad ? "bad" : ""; }
+function locate(lon, lat, name) {
+  const [x, y] = N.toXY(lon, lat);
+  pinLayer.replaceChildren();
+  if (x > X0 && x < X1 && y > Y0 && y < Y1) {
+    el("circle", { cx: sx(x), cy: sy(y), r: 7, fill: "#f47230", stroke: "#fff", "stroke-width": 2 }, pinLayer);
+  }
+  const where = name || `Point on the map (${lat.toFixed(4)}, ${lon.toFixed(4)})`;
+  const areas = N.areas(x, y);
+  if (!areas.length) {
+    for (const id of ["result", "side", "chartwrap"]) $(id).hidden = true;
+    say(`${where} is outside the area the monitors cover, so there's no estimate for it.`, true);
+    return;
+  }
+  history.replaceState(null, "", "#" + lat.toFixed(4) + "," + lon.toFixed(4));
+  say("");
+  const tr = TRAIL.map(ym => N.predict("trailing", ym, x, y, areas));
+  const mo = MONTHS.map(ym => N.predict("monthly", ym, x, y, areas, false));
+  let head = null;
+  for (let i = tr.length - 1; i >= 0 && !head; i--) head = tr[i];
+  if (!head) { say("There isn't enough usable monitor data to estimate this spot.", true); return; }
+
+  $("where").textContent = where;
+  $("num").textContent = Math.round(head.pred);
+  $("unit").textContent = `DNL, modeled, 12 months through ${label(head.ym)}`;
+  $("range").textContent = `The model's 95% range is ${Math.round(head.pred - 1.96 * head.se)} to ${Math.round(head.pred + 1.96 * head.se)}. This is an estimate, not a measurement.`;
+
+  const facts = $("facts"); facts.replaceChildren();
+  const row = (k, v) => { const a = document.createElement("dt"), b = document.createElement("dd"); a.textContent = k; b.textContent = v; facts.append(a, b); };
+  for (const [key, nm] of [["ohare", "O'Hare"], ["midway", "Midway"]]) {
+    const rws = N.activeRunways(head.ym).filter(r => r.airport === key);
+    const cx = rws.reduce((s, r) => s + r.ax + r.bx, 0) / (2 * rws.length), cy = rws.reduce((s, r) => s + r.ay + r.by, 0) / (2 * rws.length);
+    const near = head.weights.filter(w => w.m.airport === key).map(w => ({ w, d: Math.hypot(w.m.x - x, w.m.y - y) })).sort((a, b) => a.d - b.d)[0];
+    row(nm, `${f1(miles(Math.hypot(cx - x, cy - y)))} mi ${compass(cx - x, cy - y)}` + (areas.includes(key) ? "" : ", outside its covered area"));
+    if (near) row(`Nearest ${nm} monitor`, `${monName(near.w.m)}, ${f1(miles(near.d))} mi ${compass(near.w.m.x - x, near.w.m.y - y)}, measured ${f1(near.w.reading)} DNL`);
+  }
+
+  const wt = $("weights"); wt.replaceChildren();
+  const tr0 = wt.insertRow(); for (const h of ["Monitor", "Miles", "Measured", "Weight"]) { const th = document.createElement("th"); th.textContent = h; tr0.appendChild(th); }
+  const top = head.weights.slice().sort((a, b) => Math.abs(b.w) - Math.abs(a.w));
+  for (const w of top.slice(0, 6)) {
+    const r = wt.insertRow();
+    for (const c of [monName(w.m), f1(miles(Math.hypot(w.m.x - x, w.m.y - y))), f1(w.reading), Math.round(100 * w.w) + "%"]) r.insertCell().textContent = c;
+  }
+  const rest = top.slice(6).reduce((s, w) => s + w.w, 0);
+  const r = wt.insertRow(); for (const c of [`Other ${top.length - 6} monitors`, "", "", Math.round(100 * rest) + "%"]) r.insertCell().textContent = c;
+
+  drawChart(tr, mo);
+  for (const id of ["result", "side", "chartwrap"]) $(id).hidden = false;
+}
+
+// ---- chart ---------------------------------------------------------------
+function drawChart(tr, mo) {
+  const svg = $("chart"); svg.replaceChildren();
+  const W = 780, H = 330, L = 34, R = 10, T = 26, B = 24;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const idx = ym => (+ym.slice(0, 4)) * 12 + (+ym.slice(5)) - 1, i0 = idx(MONTHS[0]), i1 = idx(MONTHS[MONTHS.length - 1]);
+  const vals = [65];
+  tr.forEach(p => { if (p) vals.push(p.pred - 1.96 * p.se, p.pred + 1.96 * p.se); });
+  mo.forEach(p => { if (p) vals.push(p.pred); });
+  const lo = Math.floor(Math.min(...vals) / 5) * 5, hi = Math.ceil(Math.max(...vals) / 5) * 5;
+  const px = ym => L + (idx(ym) - i0) / (i1 - i0) * (W - L - R), py = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  for (let v = lo; v <= hi; v += 5) {
+    el("line", { x1: L, x2: W - R, y1: py(v), y2: py(v), stroke: "#e7e7e7" }, svg);
+    el("text", { x: L - 6, y: py(v) + 4, "text-anchor": "end" }, svg, v);
+  }
+  for (let y = 2008; y <= 2025; y++) el("text", { x: px(y + "-07"), y: H - 6, "text-anchor": "middle" }, svg, y % 2 ? "" : y);
+  el("line", { x1: L, x2: W - R, y1: py(65), y2: py(65), stroke: "#888", "stroke-dasharray": "5 4" }, svg);
+  // runway openings and closings
+  for (const r of M.runways) for (const [ym, verb] of [[r.from, "opens"], [r.to, "closes"]]) {
+    if (ym < MONTHS[0] || ym > MONTHS[MONTHS.length - 1] || r.airport !== "ohare") continue;
+    const t = el("line", { x1: px(ym), x2: px(ym), y1: T - 12, y2: T - 2, stroke: verb === "opens" ? "#257de0" : "#888", "stroke-width": 2 }, svg);
+    el("title", {}, t, `O'Hare runway ${r.runway} ${verb}, ${label(ym)}`);
+    el("text", { x: px(ym) + 4, y: T - 5 - (ym === "2015-10" ? 11 : 0), style: "font-size:10px" }, svg, (verb === "opens" ? "+" : "−") + r.runway.split("/")[0]);
+  }
+  const segs = (arr, yms, f) => {   // split into runs so gaps stay gaps
+    const out = []; let cur = [];
+    arr.forEach((p, i) => { if (p) cur.push([px(yms[i]), f(p)]); else if (cur.length) { out.push(cur); cur = []; } });
+    if (cur.length) out.push(cur); return out;
+  };
+  const line = pts => "M" + pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L");
+  for (const s of segs(mo, MONTHS, p => py(p.pred))) el("path", { d: line(s), fill: "none", stroke: "#b9bfc6", "stroke-width": 1 }, svg);
+  const up = segs(tr, TRAIL, p => py(p.pred + 1.96 * p.se)), dn = segs(tr, TRAIL, p => py(p.pred - 1.96 * p.se));
+  up.forEach((s, i) => el("path", { d: line(s) + "L" + dn[i].slice().reverse().map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z", fill: "#f47230", opacity: .13 }, svg));
+  for (const s of segs(tr, TRAIL, p => py(p.pred))) el("path", { d: line(s), fill: "none", stroke: "#f47230", "stroke-width": 2.4, "stroke-linejoin": "round" }, svg);
+}
+
+// ---- score table ---------------------------------------------------------
+(function () {
+  const t = $("score"), h = t.insertRow();
+  for (const c of ["Year", "Monitors", "Original method", "This model"]) { const th = document.createElement("th"); th.textContent = c; h.appendChild(th); }
+  for (const r of M.score.by_year) { const row = t.insertRow(); for (const c of [r.year, r.n, r.original.toFixed(2), r.runway.toFixed(2)]) row.insertCell().textContent = c; }
+  const row = t.insertRow(); for (const c of ["All years", M.score.n, M.score.original.toFixed(2), M.score.runway.toFixed(2)]) { const td = row.insertCell(); td.textContent = c; td.style.fontWeight = 600; }
+  $("built").textContent = "Data built " + M.built + ".";
+})();
+
+// ---- address lookup ------------------------------------------------------
+function geocode(address) {
+  return new Promise((resolve, reject) => {
+    const cb = "censusCb" + Date.now(), s = document.createElement("script");
+    const done = () => { delete window[cb]; s.remove(); clearTimeout(timer); };
+    const timer = setTimeout(() => { done(); reject(new Error("timeout")); }, 20000);
+    window[cb] = d => { done(); resolve(d); };
+    s.onerror = () => { done(); reject(new Error("network")); };
+    s.src = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress?address=" + encodeURIComponent(address) +
+      "&benchmark=Public_AR_Current&format=jsonp&callback=" + cb;
+    document.head.appendChild(s);
+  });
+}
+$("form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const a = $("addr").value.trim(); if (!a) return;
+  $("go").disabled = true; say("Looking up the address…");
+  try {
+    const d = await geocode(a), m = d && d.result && d.result.addressMatches;
+    if (!m || !m.length) say("The Census geocoder couldn't find that address. Try adding the city and state, or click the map.", true);
+    else locate(m[0].coordinates.x, m[0].coordinates.y, m[0].matchedAddress);
+  } catch (e) {
+    say("The address lookup didn't respond. You can click the map instead.", true);
+  }
+  $("go").disabled = false;
+});
+
+drawMap();
+const h = location.hash.slice(1).split(",").map(Number);
+if (h.length === 2 && h.every(isFinite) && h[0] > 41 && h[0] < 43) locate(h[1], h[0], null);
+</script>
+</body>
+</html>
