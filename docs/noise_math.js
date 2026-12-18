@@ -1,5 +1,6 @@
 // The arithmetic behind address.html. Same model as build_address_model.R:
 // per period, reading = a + b * runway term + spatially correlated part + reading error.
+// The runway term weights each runway end by how busy it was in that period (M.use).
 // Works in the browser (window.NoiseMath) and in node (module.exports) so it can be
 // checked against the R script's numbers.
 (function (root) {
@@ -18,19 +19,26 @@
     }
 
     // Runway term: distance along a runway's extended centerline counts for 1/K of distance to the side.
+    // Each runway is weighted by the average daily operations over its two ends in the period:
+    // M.use[kind][ym][i] = [low end, high end] for runway i. Alongside the runway the two are blended.
     const rw = M.runways.map(r => {
       const L = Math.hypot(r.bx - r.ax, r.by - r.ay);
       return Object.assign({ L, ux: (r.bx - r.ax) / L, uy: (r.by - r.ay) / L }, r);
     });
     function activeRunways(ym) { return rw.filter(r => r.from <= ym && r.to >= ym); }
-    function runwayTerm(x, y, ym) {
+    function runwayTerm(x, y, kind, ym) {
+      const U = (M.use[kind] || {})[ym];
+      if (!U) return NaN;
       let s = 0;
-      for (const r of activeRunways(ym)) {
+      for (let i = 0; i < rw.length; i++) {
+        const r = rw[i], lo = U[i][0], hi = U[i][1];
+        if (lo + hi <= 0) continue;
         const t = (x - r.ax) * r.ux + (y - r.ay) * r.uy;
         const v = Math.abs(-(x - r.ax) * r.uy + (y - r.ay) * r.ux);
         const u = Math.max(0, -t, t - r.L);
+        const f = Math.min(1, Math.max(0, t / r.L));
         const d = Math.sqrt(v * v + (u / M.K) * (u / M.K)) + M.pad;
-        s += 1 / (d * d);
+        s += (lo * (1 - f) + hi * f) / (d * d);
       }
       return 10 * Math.log10(s);
     }
@@ -60,7 +68,7 @@
       const p = M[kind][ym];
       if (!p) return (cache[key] = null);
       const v = M.vg[kind], e = M.err[kind], n = p.i.length;
-      const pts = p.i.map((i, j) => ({ m: mon[i], y: p.v[j], rt: runwayTerm(mon[i].x, mon[i].y, ym) }));
+      const pts = p.i.map((i, j) => ({ m: mon[i], y: p.v[j], rt: runwayTerm(mon[i].x, mon[i].y, kind, ym) }));
       const A = [];
       for (let i = 0; i < n; i++) {
         const row = new Array(n + 2);
@@ -88,7 +96,7 @@
       if (!P || P.n < 10) return null;
       for (const a of need || []) if (P.count[a] < 5) return null;
       const k0 = P.pts.map(q => P.v.psill * Math.exp(-Math.hypot(q.m.x - x, q.m.y - y) / P.v.range));
-      k0.push(1, runwayTerm(x, y, ym));
+      k0.push(1, runwayTerm(x, y, kind, ym));
       let pred = 0;
       for (let i = 0; i < k0.length; i++) pred += k0[i] * P.alpha[i];
       const out = { ym, pred, n: P.n };

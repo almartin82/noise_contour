@@ -111,8 +111,8 @@ code { font-size: 0.9em; background: #efefef; padding: 1px 5px; border-radius: 4
 <p>This started as <a href="https://github.com/Deckart2/noise_contour">Gabe Morrison's 2022 project</a> for the Cook County Assessor's Office, which turned monitor readings into a noise surface for property assessment. The <a href="index.html">walkthrough page</a> builds that method up from a single reading, one step at a time. This page runs an extended version of it:</p>
 
 <ul>
-  <li>It uses monthly readings back to 2008. The city's year-end reports print twelve monthly values for each monitor, which comes to 9,940 readings across both airports. The original used one figure per monitor per year.</li>
-  <li>The model knows where the runways are, and which ones were open in each month, so noise can stretch along the flight paths. The original let it spread evenly in every direction.</li>
+  <li>It uses monthly readings back to 2008. The city's year-end reports print twelve monthly values for each monitor, which comes to 9,940 readings across both airports (9,884 once the two months with no runway counts are set aside). The original used one figure per monitor per year.</li>
+  <li>The model knows where the runways are and how busy each end of each runway was in each month, so noise stretches along the flight paths that were in use. The counts are the average daily departures and arrivals by runway that the city prints in the same reports. I use them as printed and don't fit anything to them. The original let noise spread evenly in every direction.</li>
   <li>Readings are allowed to be a little off. A single monthly reading scatters by about 1.6 DNL at O'Hare and 2.2 at Midway on its own, after taking out the monitor's yearly level and the swings the whole airport shares. The model treats that as possible error. I think it's an upper bound, since some of that scatter is real.</li>
   <li>The assumed points are gone. The original anchored its surface with invented values (90 DNL at each airport, 50 at the edges of the map), and once the runways were in the model those made it less accurate.</li>
 </ul>
@@ -121,16 +121,18 @@ code { font-size: 0.9em; background: #efefef; padding: 1px 5px; border-radius: 4
 
 <h2>How wrong is it?</h2>
 
-<p>There's no microphone at your address, so nobody can grade the number directly. The test is to hide one monitor, guess it from the others, and compare. Over 746 monitor-years from 2008 to 2025, the typical miss on an annual figure is about 3.6 DNL. The original method misses by about 4.3 on the same data, and the new one is closer in every year. About 94% of hidden readings land inside the model's 95% range, so I think the ranges are about right.</p>
+<p>There's no microphone at your address, so nobody can grade the number directly. The test is to hide one monitor, guess it from the others, and compare. Over 718 monitor-years from 2008 to 2025, the typical miss on an annual figure is about 3.2 DNL. The original method misses by about 4.2 on the same data, and the new one is closer in every year. About 95% of hidden readings land inside the model's 95% range, so I think the ranges are about right.</p>
 
 <table id="score"></table>
 <p class="note" style="margin-top:8px">Typical miss is the root mean square error, in DNL, when each monitor is hidden in turn. Monitor-years need twelve usable months to be counted.</p>
 
 <p>To be candid about the limits:</p>
 <ul>
-  <li>The loudest spots are still the hardest. The loudest O'Hare monitor gets guessed about 7 DNL too low when it's hidden.</li>
+  <li>The loudest spots are still the hardest. The loudest O'Hare monitor gets guessed about 6 DNL too low when it's hidden.</li>
   <li>I picked this version from 16 variants on that same test, so the real gain is probably a bit smaller than it looks.</li>
-  <li>The model sees runways, not flight tracks. It doesn't know which runways run at night or where planes turn after takeoff.</li>
+  <li>The model sees how busy each runway was, not flight tracks. It doesn't know where planes turn after takeoff. It also counts a night flight the same as a day flight, even though DNL counts it ten times over, because Midway's reports don't split runway use by time of day.</li>
+  <li>Midway's reports group its parallel runways together (04L with 04R, and so on), so I put each pair's traffic on the longer runway of the two.</li>
+  <li>The city has no O'Hare reports for January and February 2008, so there are no runway counts for those months and the model skips them. That's why O'Hare's 12-month line starts in February 2009.</li>
   <li>It only covers the area around the monitors (the dashed outlines). Outside them the page won't give a number.</li>
   <li>Seven newer O'Hare monitors are placed from the city's map, good to roughly 250 feet. The city doesn't publish their coordinates.</li>
   <li>Four of Midway's reports (2009, 2010, 2021, 2022) print a quarter's months twice or don't add up. Those months are left out and not patched, which is why lines near Midway have gaps.</li>
@@ -141,6 +143,7 @@ code { font-size: 0.9em; background: #efefef; padding: 1px 5px; border-radius: 4
 <ul>
   <li>Readings: Chicago Department of Aviation, Airport Noise Management System reports for <a href="https://www.flychicago.com/community/ORDnoise/ANMS/Pages/ANMSreports.aspx">O'Hare</a> and <a href="https://www.flychicago.com/community/MDWnoise/ANMS/Pages/ANMSreports.aspx">Midway</a>.</li>
   <li>Runway coordinates: <a href="https://ourairports.com/data/">OurAirports</a>. Opening and closing dates from FAA and city announcements.</li>
+  <li>Runway use: the Runway Use Report tables in the city's monthly O'Hare reports and quarterly Midway reports, on the same pages as the readings. <code>fetch_runway_use.R</code> collects them.</li>
   <li>Code and data: <a href="https://github.com/almartin82/noise_contour">github.com/almartin82/noise_contour</a>, a fork of Gabe's repo. The model is in <code>build_address_model.R</code>.</li>
 </ul>
 <p class="note">Built by Andy Martin on top of Gabe Morrison's work. <span id="built"></span></p>

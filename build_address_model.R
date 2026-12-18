@@ -3,9 +3,15 @@
 # Model, per period (a month, or a trailing 12-month window):
 #   reading = a + b * runway term + spatially correlated part + reading error
 #   - runway term: 10*log10 of the summed inverse-square "distance" to every
-#     runway in use that month, where distance along a runway's extended
-#     centerline counts for a quarter of distance to the side (K = 4), so
-#     noise is allowed to stretch along the flight paths.
+#     runway, each weighted by how busy it was in that period, where distance
+#     along a runway's extended centerline counts for a quarter of distance to
+#     the side (K = 4), so noise is allowed to stretch along the flight paths.
+#     Busy = the average daily operations the city's reports print for each
+#     runway end and month (input/runway_use.csv). Beyond an end, what counts
+#     is departures heading out over it plus arrivals coming in over it;
+#     alongside the runway, a blend of its two ends. The counts are used as
+#     printed: no weight is fitted. (Fitting an adjustment on top of them was
+#     tried and did not predict hidden monitors any better.)
 #   - spatial part: exponential variogram, one curve fitted across all periods.
 #   - reading error: each monitor's own month-to-month scatter after removing
 #     its yearly level and the airport-wide monthly swing. This is an upper
@@ -21,8 +27,13 @@
 # variants on this same hold-out test, so the reported gain is a little
 # optimistic.
 #
+# Readings with no runway use on file are left out, not given a made-up
+# weight: O'Hare in January and February 2008 (no reports), and so O'Hare's
+# 2008 annual figure and its 12-month windows that reach back into those months.
+#
 # Reads input/anms_report_readings.csv, input/monitor_locations.csv,
-# input/runways.csv, input/township_shp.geojson. Writes docs/model.js.
+# input/runways.csv, input/runway_use.csv, input/township_shp.geojson.
+# Writes docs/model.js.
 # Run from the repo root:  Rscript build_address_model.R
 
 suppressPackageStartupMessages({library(sf); library(dplyr); library(tidyr); library(gstat); library(jsonlite)})
@@ -44,22 +55,45 @@ if (length(no_loc)) cat("dropped, no location on file:", paste(no_loc, collapse 
 long <- long %>% inner_join(loc, by = c("site", "airport")) %>% mutate(ym = sprintf("%d-%02d", year, month))
 cat("monthly readings:", nrow(long), "| months:", n_distinct(long$ym), "| monitors:", n_distinct(paste(long$airport, long$site)), "\n")
 
-# ---- Runways and the runway term ------------------------------------------
+# ---- Runways, how busy each end was, and the runway term --------------------
 rw <- read.csv("input/runways.csv")
 to3435 <- function(lon, lat) st_coordinates(st_transform(st_sfc(lapply(seq_along(lon), function(i) st_point(c(lon[i], lat[i]))), crs = 4326), 3435))
 le <- to3435(rw$le_lon, rw$le_lat); he <- to3435(rw$he_lon, rw$he_lat)
 rw$ax <- le[, 1]; rw$ay <- le[, 2]; rw$bx <- he[, 1]; rw$by <- he[, 2]
 rw$from_ym[is.na(rw$from_ym) | rw$from_ym == ""] <- "0000-00"
 rw$to_ym[is.na(rw$to_ym) | rw$to_ym == ""] <- "9999-99"
-runway_term <- function(x, y, ym) {
-  act <- rw[rw$from_ym <= ym & rw$to_ym >= ym, ]
-  D <- sapply(seq_len(nrow(act)), function(i) {
-    a <- act[i, ]; L <- sqrt((a$bx - a$ax)^2 + (a$by - a$ay)^2); ux <- (a$bx - a$ax) / L; uy <- (a$by - a$ay) / L
+# Average daily operations by runway end and month, as printed. O'Hare prints all hours (to 2013) or
+# daytime plus night (after); Midway prints all hours. A cell printed "n/a" adds nothing to the term.
+ru <- read.csv("input/runway_use.csv") %>% mutate(ym = sprintf("%d-%02d", year, month)) %>%
+  pivot_wider(id_cols = c(airport, ym, runway, side), names_from = hours, values_from = c(dep, arr)) %>%
+  mutate(dep = ifelse(!is.na(dep_all), dep_all, dep_day + dep_night), arr = ifelse(!is.na(arr_all), arr_all, arr_day + arr_night))
+has_use <- unique(paste(ru$airport, ru$ym))
+z <- function(v) ifelse(is.na(v), 0, v)
+ends <- ru %>% mutate(dep = z(dep), arr = z(arr)) %>% select(airport, ym, runway, side, dep, arr) %>%
+  pivot_wider(names_from = side, values_from = c(dep, arr), values_fill = 0) %>%
+  # over the low end: departures named for the high end, arrivals named for the low end; and the mirror image
+  transmute(airport, ym, runway, lo = dep_hi + arr_lo, hi = dep_lo + arr_hi)
+use_month <- lapply(split(ends, ends$ym), function(u) { i <- match(paste(rw$airport, rw$runway), paste(u$airport, u$runway))
+  cbind(lo = z(u$lo[i]), hi = z(u$hi[i])) })
+ym_back <- function(ym, k) { m <- as.integer(substr(ym, 1, 4)) * 12 + as.integer(substr(ym, 6, 7)) - 1 - k; sprintf("%d-%02d", m %/% 12, m %% 12 + 1) }
+window_ok <- function(airport, ym) sapply(seq_along(ym), function(i) all(paste(airport[i], ym_back(ym[i], 0:11)) %in% has_use))
+use_cache <- new.env()
+use_of <- function(kind, ym) {   # runway-end weights for one month, or the mean over the 12 months ending at ym
+  key <- paste(kind, ym); if (!is.null(use_cache[[key]])) return(use_cache[[key]])
+  U <- if (kind == "monthly") use_month[[ym]] else Reduce(`+`, lapply(ym_back(ym, 0:11), function(m) if (is.null(use_month[[m]])) 0 * use_month[[1]] else use_month[[m]])) / 12
+  assign(key, U, envir = use_cache); U
+}
+runway_term <- function(x, y, U) {
+  s <- numeric(length(x))
+  for (i in which(rowSums(U) > 0)) {
+    a <- rw[i, ]; L <- sqrt((a$bx - a$ax)^2 + (a$by - a$ay)^2); ux <- (a$bx - a$ax) / L; uy <- (a$by - a$ay) / L
     t <- (x - a$ax) * ux + (y - a$ay) * uy           # position along the runway axis
     v <- abs(-(x - a$ax) * uy + (y - a$ay) * ux)     # distance to the side of the axis
     u <- pmax(0, -t, t - L)                          # distance beyond either end
-    sqrt(v^2 + (u / K)^2) })
-  10 * log10(rowSums(1 / (matrix(D, nrow = length(x)) + PAD)^2))
+    f <- pmin(1, pmax(0, t / L))                     # 0 at the low end, 1 at the high end
+    s <- s + (U[i, "lo"] * (1 - f) + U[i, "hi"] * f) / (sqrt(v^2 + (u / K)^2) + PAD)^2
+  }
+  10 * log10(s)
 }
 
 # ---- Reading error: a monitor's own monthly scatter -----------------------
@@ -70,9 +104,12 @@ err <- sapply(c(ohare = "ohare", midway = "midway"), function(a) sqrt(sum(w$r[w$
 cat(sprintf("reading error (upper bound), monthly: O'Hare %.2f, Midway %.2f DNL\n", err["ohare"], err["midway"]))
 
 # ---- Periods ---------------------------------------------------------------
-monthly <- long %>% transmute(site, airport, x, y, dnl, per = ym, ym)
+monthly <- long %>% filter(paste(airport, ym) %in% has_use) %>% transmute(site, airport, x, y, dnl, per = ym, ym)
+cat("monthly readings with runway use on file:", nrow(monthly), "of", nrow(long), "\n")
 annual <- long %>% group_by(site, airport, x, y, year) %>% filter(n() == 12) %>%
   summarise(dnl = em(dnl), .groups = "drop") %>% mutate(per = as.character(year), ym = sprintf("%d-12", year))
+n_annual_all <- nrow(annual); annual <- annual[window_ok(annual$airport, annual$ym), ]
+cat("monitor-years with twelve months of runway use on file:", nrow(annual), "of", n_annual_all, "\n")
 months_all <- sort(unique(long$ym))
 idx <- function(ym) as.integer(substr(ym, 1, 4)) * 12 + as.integer(substr(ym, 6, 7))
 long$mi <- idx(long$ym)
@@ -80,6 +117,7 @@ long$mi <- idx(long$ym)
 trailing <- bind_rows(lapply(months_all[idx(months_all) >= min(idx(months_all)) + 11], function(e) {
   long %>% filter(mi > idx(e) - 12, mi <= idx(e)) %>% group_by(site, airport, x, y) %>% filter(n() == 12) %>%
     summarise(dnl = em(dnl), .groups = "drop") %>% mutate(per = e, ym = e) }))
+trailing <- trailing[window_ok(trailing$airport, trailing$ym), ]
 
 # ---- Fitting and exact leave-one-out ---------------------------------------
 pooled_variogram <- function(per, f) {   # one nugget + exponential curve for all periods, nugget >= 0
@@ -93,9 +131,9 @@ pooled_variogram <- function(per, f) {   # one nugget + exponential curve for al
              lower = c(0, 1e-3, 1000), upper = c(Inf, Inf, 3e5), control = list(parscale = c(1, 10, 1e4)))
   c(nug = o$par[1], psill = o$par[2], range = o$par[3])
 }
-loo <- function(data, e) {   # runway model; closed-form leave-one-out (Dubrule 1983)
+loo <- function(data, e, kind) {   # runway model; closed-form leave-one-out (Dubrule 1983). kind: "monthly", or "trailing" for 12-month periods
   f <- dnl ~ rt
-  per <- lapply(split(data, data$per), function(d) { d$rt <- runway_term(d$x, d$y, d$ym[1]); d })
+  per <- lapply(split(data, data$per), function(d) { d$rt <- runway_term(d$x, d$y, use_of(kind, d$ym[1])); d })
   v <- pooled_variogram(per, f)
   res <- bind_rows(lapply(per, function(d) {
     C <- v["psill"] * exp(-as.matrix(dist(d[, c("x", "y")])) / v["range"]); diag(C) <- v["nug"] + v["psill"] + e[d$airport]^2
@@ -105,7 +143,7 @@ loo <- function(data, e) {   # runway model; closed-form leave-one-out (Dubrule 
     data.frame(per = d$per, ym = d$ym, site = d$site, airport = d$airport, actual = d$dnl, pred = d$dnl - r, var = 1 / bii) }))
   list(res = res, v = v)
 }
-M <- loo(monthly, err); A <- loo(annual, err / sqrt(12))
+M <- loo(monthly, err, "monthly"); A <- loo(annual, err / sqrt(12), "trailing")
 rmse <- function(r) sqrt(mean((r$pred - r$actual)^2)); cover <- function(r) mean(abs(r$pred - r$actual) / sqrt(r$var) < 1.96)
 
 # The original approach on the same monitor-years: assumed points, no runway term, own variogram each year.
@@ -153,6 +191,9 @@ payload <- list(
   monitors = data.frame(airport = mons$airport, site = mons$site, community = mons$community, x = mons$x, y = mons$y,
                         lon = round(mll[, 1], 5), lat = round(mll[, 2], 5), estimated = mons$estimated),
   runways = rw %>% transmute(airport, runway, ax = round(ax), ay = round(ay), bx = round(bx), by = round(by), from = from_ym, to = to_ym),
+  # average daily operations over each runway's low and high end, one row per runway in the order above
+  use = list(monthly = lapply(setNames(nm = sort(unique(monthly$per))), function(p) unname(round(use_of("monthly", p), 1))),
+             trailing = lapply(setNames(nm = sort(unique(trailing$per))), function(p) unname(round(use_of("trailing", p), 2)))),
   monthly = pack(monthly), trailing = pack(trailing),
   vg = list(monthly = as.list(round(M$v, 4)), trailing = as.list(round(A$v, 4))),
   err = list(monthly = as.list(round(err, 3)), trailing = as.list(round(err / sqrt(12), 3))),
@@ -167,20 +208,20 @@ writeLines(paste0("window.MODEL = ", toJSON(payload, dataframe = "rows", na = "n
 cat("wrote docs/model.js,", round(file.size("docs/model.js") / 1024), "KB\n")
 
 # Reference predictions for checking the page's arithmetic against this script (see docs/address.html).
-predict_at <- function(d, v, e, x0, y0) {
-  d$rt <- runway_term(d$x, d$y, d$ym[1])
+predict_at <- function(d, v, e, x0, y0, kind) {
+  U <- use_of(kind, d$ym[1]); d$rt <- runway_term(d$x, d$y, U)
   C <- v["psill"] * exp(-as.matrix(dist(d[, c("x", "y")])) / v["range"]); diag(C) <- v["nug"] + v["psill"] + e[d$airport]^2
   X <- cbind(1, d$rt); n <- nrow(d)
   B <- solve(rbind(cbind(C, X), cbind(t(X), matrix(0, 2, 2))))
-  k0 <- c(v["psill"] * exp(-sqrt((d$x - x0)^2 + (d$y - y0)^2) / v["range"]), 1, runway_term(x0, y0, d$ym[1]))
+  k0 <- c(v["psill"] * exp(-sqrt((d$x - x0)^2 + (d$y - y0)^2) / v["range"]), 1, runway_term(x0, y0, U))
   c(pred = sum(k0 * (B %*% c(d$dnl, 0, 0))), se = sqrt(v["nug"] + v["psill"] - sum(k0 * (B %*% k0))))
 }
 if (nzchar(Sys.getenv("NOISE_CHECK"))) {
   pts <- rbind(c(1156366, 1918082), c(1131500, 1863300), c(1090000, 1940000))
   last <- max(months_all)
   for (i in 1:3) {
-    a <- predict_at(trailing[trailing$per == last, ], A$v, err / sqrt(12), pts[i, 1], pts[i, 2])
-    b <- predict_at(monthly[monthly$per == "2015-07", ], M$v, err, pts[i, 1], pts[i, 2])
+    a <- predict_at(trailing[trailing$per == last, ], A$v, err / sqrt(12), pts[i, 1], pts[i, 2], "trailing")
+    b <- predict_at(monthly[monthly$per == "2015-07", ], M$v, err, pts[i, 1], pts[i, 2], "monthly")
     cat(sprintf("CHECK %d %d trailing %s %.4f %.4f | month 2015-07 %.4f %.4f\n", pts[i, 1], pts[i, 2], last, a[1], a[2], b[1], b[2]))
   }
 }
