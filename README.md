@@ -1,5 +1,15 @@
 # Midway and O'Hare Noise Contour
 
+## Start here
+
+`docs/index.html` is an interactive walkthrough of the project. It starts with one reading at one monitor and builds up to the full noise surface and a year by year check of how accurate it is. Open the file in a browser, or serve the `docs/` folder with GitHub Pages.
+
+`fetch_report_readings.R` pulls newer readings (through 2025) and monitor locations out of the city's noise reports into `input/anms_report_readings.csv` and `input/monitor_locations.csv`. It needs the `pdftotext` command.
+
+`build_tutorial_data.R` builds the data behind that page from the files in `input/`, so it runs without CCAO database access (`Rscript build_tutorial_data.R`, needs `sf`, `gstat`, `dplyr`, `tidyr` and `jsonlite`).
+
+`address_card.R` makes two images for any address inside the study areas: a summary card with the modeled noise level, and a step by step picture of how that number is made. Run `Rscript address_card.R "5700 S Cicero Ave, Chicago, IL 60638"`, or add `--latlon 41.7868,-87.7416` to place the address yourself instead of sending it to the US Census geocoder. Images land in `output/address_cards/`, which git ignores. It also needs `ggplot2`, `ggrepel`, `patchwork` and `ragg`.
+
 ## Overview
 
 This repo captures the work I conducted as a Cook County Assessor's Office (CCAO) data intern in the Winter of 2022 to build a surface to reflect noise values surrounding O'Hare and Midway airports. The work can be seen in the CCAO [gitlab repository](https://gitlab.com/ccao-data-science---modeling). However, the exact location of the work will move, so I am putting my code here as a stable location to show it. I summarize the overall goal of the project and the results as well as describe repo contents below. 
@@ -22,8 +32,8 @@ This repo captures the work I conducted as a Cook County Assessor's Office (CCAO
 
 `input` is a folder containing datasets used to process the data. Some of them were pulled from CCAO's AWS S3 buckets where they store data in the cloud. 
 
-`output/kriging_demo` shows pdfs of kriging surfaces created.
+`output/krig_demo` shows pdfs of kriging surfaces created.
 
 `airport_sound_report.Rmd` is a R Markdown file used to create a report summarizing this work. That report can also be found in the repo or via [this link](https://github.com/Deckart2/noise_contour/blob/main/airport_sound_report.pdf). 
 
-`create_midway_sound.R` is a short script that creates dataframe for noise monitoring stations surrounding Midway airport. 
+`create_midway_data.R` is a short script that creates dataframe for noise monitoring stations surrounding Midway airport. 

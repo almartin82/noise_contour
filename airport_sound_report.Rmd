@@ -174,10 +174,12 @@ air_bound_sound <- rbind(ohare_bound_sound, midway_bound_sound) %>%
   st_as_sf() %>%
   st_set_crs(3435)
 
-airport_extra_boost <- rbind(airport_boost, air_bound_sound)
+# Each boundary ring repeats its first point as its last. Drop the repeat by
+# geometry, not by row number, so this still holds if the monitor count changes.
+air_bound_sound <- air_bound_sound[
+  !duplicated(st_as_text(st_geometry(air_bound_sound))), ]
 
-airport_extra_boost <- airport_extra_boost %>%
-  slice(-c(57, 66))
+airport_extra_boost <- rbind(airport_boost, air_bound_sound)
 
 
 

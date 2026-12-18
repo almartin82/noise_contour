@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Airport noise around O'Hare and Midway: from 56 monitors to a map</title>
+<style>
+:root {
+  color-scheme: light;
+  --plane: #f9f9f9; --surface: #ffffff;
+  --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --flag: #dc3c3d;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--plane); color: var(--ink);
+  font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 760px; margin: 0 auto; padding: 48px 20px 96px; }
+h1 { font-size: 34px; line-height: 1.2; margin: 0 0 16px; letter-spacing: -0.01em; }
+h2 { font-size: 24px; line-height: 1.25; margin: 64px 0 12px; }
+h3 { font-size: 17px; margin: 28px 0 6px; }
+p { margin: 0 0 16px; }
+a { color: #1757ac; }
+.rung { font-size: 13px; color: var(--ink2); letter-spacing: 0.04em; text-transform: uppercase; margin: 0; }
+.rung + h2 { margin-top: 2px; }
+.rungwrap { margin-top: 64px; }
+.lede { font-size: 19px; }
+.fig { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; margin: 20px -40px 12px; }
+@media (max-width: 860px) { .fig { margin-left: 0; margin-right: 0; } }
+.figtitle { font-weight: 600; font-size: 15px; margin: 0 0 2px; }
+.figsub { font-size: 13px; color: var(--ink2); margin: 0 0 10px; }
+.note { font-size: 13.5px; color: var(--ink2); margin: 0 0 16px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+  font-size: 14px; margin: 0 0 12px; }
+.controls label { display: inline-flex; align-items: center; gap: 8px; color: var(--ink2); }
+.controls output { color: var(--ink); font-weight: 600; min-width: 2.6em; font-variant-numeric: tabular-nums; }
+.controls select { font: inherit; padding: 2px 6px; }
+input[type=range] { width: 170px; accent-color: var(--s1); }
+.hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.hero .num { font-size: 64px; font-weight: 650; line-height: 1; }
+.hero .unit { font-size: 20px; color: var(--ink2); }
+.hero .what { font-size: 14px; color: var(--ink2); flex-basis: 100%; }
+.split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+svg.map { max-width: 580px; margin: 0 auto; }
+svg text { font-family: inherit; fill: var(--ink2); font-size: 12px; }
+svg .strong { fill: var(--ink); font-weight: 600; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink2); font-weight: 500; }
+.est { font-size: 15px; margin: 10px 0 0; }
+.est b { font-size: 26px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--ink2); margin: 8px 0 0; align-items: center; }
+.legend i { display: inline-block; vertical-align: middle; margin-right: 6px; }
+.ramp { height: 10px; width: 180px; border-radius: 2px; border: 1px solid var(--border); }
+#tip { position: fixed; pointer-events: none; background: #191919; color: #fff; font-size: 12.5px;
+  line-height: 1.4; padding: 6px 9px; border-radius: 6px; opacity: 0; transition: opacity .08s;
+  max-width: 260px; z-index: 10; }
+#tip b { font-weight: 600; }
+ul { padding-left: 22px; margin: 0 0 16px; }
+li { margin-bottom: 6px; }
+code { font-size: 0.9em; background: #efefef; padding: 1px 5px; border-radius: 4px; }
+details { margin: 8px 0 0; font-size: 14px; }
+summary { cursor: pointer; color: var(--ink2); }
+.mon { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Airport noise around O'Hare and Midway: from 56 monitors to a map</h1>
+
+<p class="lede">This repo is Gabe Morrison's 2022 project for the Cook County Assessor's Office. The Assessor used to record airport noise as a single yes or no: is the property inside a boundary drawn around O'Hare. Midway wasn't counted at all. Gabe replaced that flag with an estimated noise level for every parcel near either airport, built from the city's noise monitors.</p>
+
+<p>This page walks through how that works. It starts with one reading at one monitor and adds one thing at a time: more years, more monitors, then the places with no monitor at all. The charts share their controls, so if you change the year in one, the others follow.</p>
+
+<p>The short version, if you only read this far: there are 56 monitors, each reporting one number a year, and the model fills in the space between them. When I hide a monitor and ask the model to guess its reading, the typical miss is a little under 4 decibels for 2015 to 2025 and about 5 for 2010 to 2013. Those figures come after a repair to the original model's settings, which turned out to be fragile (step 7 has the details). I think that makes it a decent estimate for a neighborhood and a rough one for a single block, and it is least accurate at the loudest monitors.</p>
+
+<div class="rungwrap"><p class="rung">Step 1 - one monitor, one year</p>
+<h2>Start with one number</h2></div>
+
+<div class="fig">
+  <div class="hero">
+    <span class="num">71.4</span><span class="unit">DNL</span>
+    <span class="what">Monitor 304, 5701&frac12; W. 64th St., Chicago, off the southwest corner of Midway. Annual average for 2019.</span>
+  </div>
+</div>
+
+<p>DNL is the day-night average sound level. It is the average loudness over a full day, in decibels, with 10 decibels added to anything between 10 p.m. and 7 a.m., since noise at night bothers people more. The annual figure averages a year of those days.</p>
+
+<p>Two reference points help. The FAA describes a quiet suburban street as about 50 DNL, and it treats 65 DNL as the level where aircraft noise becomes a significant problem for housing. Decibels are logarithmic, so 10 more DNL is ten times the sound energy and sounds roughly twice as loud. Monitor 304 at 71.4 is a loud place to live.</p>
+
+<div class="rungwrap"><p class="rung">Step 2 - one monitor, every year</p>
+<h2>The same monitor over time</h2></div>
+
+<p>One number doesn't say much alone. The blue line is every year this monitor has reported, and the gray lines are the other monitors at the same airport. Pick a different monitor from the list, or click any dot on the maps further down.</p>
+
+<div class="fig">
+  <div class="controls">
+    <label>Monitor <select id="siteSel"></select></label>
+  </div>
+  <p class="figtitle" id="tsTitle"></p>
+  <p class="figsub">Annual DNL. Gray lines are the other monitors at the same airport. The dashed line marks the FAA's 65 DNL level.</p>
+  <svg id="ts" viewBox="0 0 800 320" role="img" aria-label="Annual DNL for the selected monitor"></svg>
+</div>
+
+<p>Every one of the 49 monitors reporting in 2020 got quieter that year, by about 3.5 DNL on average at both airports, when the pandemic grounded flights. Midway came back faster. By 2022 its monitors averaged a little above their 2019 level. O'Hare's were still about 2 DNL below 2019 in 2023 and 1.4 below in 2025, comparing the same monitors.</p>
+
+<p>The other thing I notice is how much individual O'Hare monitors move. Monitor 33 rose 11 DNL between 2010 and 2019 while monitor 10 fell almost 8. O'Hare opened new runways over that stretch, so I'd read those as flight paths shifting from one set of neighborhoods to another, though the file itself doesn't say why.</p>
+
+<div class="rungwrap"><p class="rung">Step 3 - every monitor, one year</p>
+<h2>Now look across space</h2></div>
+
+<p>Here is every monitor that reported in one year, placed where it sits. Darker means louder. The dashed outline is the old O'Hare boundary: parcels inside it got the noise flag and parcels outside got nothing, including everything around Midway.</p>
+
+<div class="fig">
+  <div class="controls">
+    <label>Year <input type="range" class="yearR" min="1996" max="2025" step="1"> <output class="yearO"></output></label>
+  </div>
+  <p class="figtitle">Where the monitors are and what they read</p>
+  <p class="figsub">Each dot is a monitor. Midway's monitors report from 2007. Both airports run through 2025. The two rounded boxes are the areas the project estimates. The white area is Cook County.</p>
+  <svg id="map1" class="map" role="img" aria-label="Map of noise monitors"></svg>
+  <div class="legend"><span>45 DNL</span><span class="ramp" id="ramp1"></span><span>80 DNL</span>
+    <span><i style="width:18px;border-top:2px dashed #666"></i>old O'Hare noise boundary</span></div>
+</div>
+
+<p>Drag the year back to 1996 and Midway empties out, and several O'Hare dots disappear too. Those monitors hadn't been installed yet. Drag it forward past 2021 and seven new ones appear east and northeast of O'Hare, most of them in Chicago.</p>
+
+<p>A note on where the dots sit. The city publishes no coordinates for those seven newer monitors, only a map with a numbered dot for each. I lined that map up against the monitors whose coordinates were already in this repo and read the new ones off it. Tested on the known monitors, that lands within about 250 feet typically and 1,600 feet at worst.</p>
+
+<p>The same map shows monitors 32 and 35 about two miles north of where the original file put them. The city's maps from 2013 through 2025 all agree with each other, the east-west position matches the file, and for monitor 32 the file's latitude is one digit off the map's. I think that's a typo in the file and not a monitor that moved, so both are drawn at the map position here. The data behind this page can hold a monitor that moves (each location carries a start and end year), but I found no case of one.</p>
+
+<div class="rungwrap"><p class="rung">Step 4 - every monitor, every year</p>
+<h2>The whole dataset on one page</h2></div>
+
+<p>Each row is a monitor and each column a year. This is everything the model has to work with: 1,178 readings. The years from 2021 on (2022 for Midway) come from the city's year-end reports.</p>
+
+<div class="fig">
+  <p class="figtitle">Annual DNL by monitor and year</p>
+  <p class="figsub">Rows are sorted from loudest to quietest within each airport. Blank cells have no reading. Click a cell to select that monitor and year.</p>
+  <svg id="heat" role="img" aria-label="Heatmap of annual DNL by monitor and year"></svg>
+  <div class="legend"><span>45 DNL</span><span class="ramp" id="ramp2"></span><span>80 DNL</span>
+    <span><i style="width:12px;height:12px;border:2px solid var(--flag)"></i>computed: see below</span></div>
+</div>
+
+<p>Blank cells are left blank. A monitor that wasn't there in 2005 has no 2005 value, and nothing on this page fills one in.</p>
+
+<p>One column is outlined. In the original file, Midway's 2013 values are identical to its 2012 values at every monitor. That traces back to the source: the city's <a href="https://www.flychicago.com/SiteCollectionDocuments/Community/ArchivedPDFs/Noise/Midway/ANMS/Quarterly%20Reports/MDW4Q13.pdf">fourth quarter 2013 report</a> reprints the 12-month column from the <a href="https://www.flychicago.com/SiteCollectionDocuments/Community/ArchivedPDFs/Noise/Midway/ANMS/Quarterly%20Reports/MDW4Q12.pdf">2012 report</a>.</p>
+
+<p>The 2013 report does print each monitor's twelve monthly values, so the 2013 figures here are computed from those, by averaging the sound energy across the months. That method reproduces the city's printed annual figure to within 0.07 DNL in every other report I checked. One result looks odd: monitor 311 comes out at 65.3 for 2013, against 54.4 and 54.9 in the years on either side. That is what its printed months add up to, so I've left it in, but I wouldn't lean on it.</p>
+
+<div class="rungwrap"><p class="rung">Step 5 - one place with no monitor</p>
+<h2>Now a house that has no monitor</h2></div>
+
+<p>Almost every parcel is somewhere between monitors. The simplest way to estimate one is a weighted average of the monitors where nearer ones count more. That method is called inverse distance weighting: each monitor's weight is 1 divided by its distance raised to a power.</p>
+
+<p>Click or drag the pin anywhere on the map. The lines show which monitors are doing the work, and the table shows the arithmetic for the five heaviest.</p>
+
+<div class="fig">
+  <div class="controls">
+    <label>Year <input type="range" class="yearR" min="1996" max="2025" step="1"> <output class="yearO"></output></label>
+    <label>Power <input type="range" class="powR" min="0" max="8" step="0.5"> <output class="powO"></output></label>
+  </div>
+  <div class="split">
+    <svg id="map2" role="img" aria-label="Map with a movable pin and weights to nearby monitors"></svg>
+    <div>
+      <p class="figtitle">Estimate at the pin</p>
+      <p class="est"><b id="probeEst"></b> DNL <span class="note">(estimated, not measured)</span></p>
+      <table id="probeTbl"></table>
+      <p class="note" id="probeNote" style="margin-top:8px"></p>
+    </div>
+  </div>
+</div>
+
+<p>The power slider is the one real choice in this method. At 0 distance is ignored and every pin gets the plain average of all monitors. Turn it up and the nearest monitor takes over, until the map is a patchwork where each spot copies its closest monitor.</p>
+
+<div class="rungwrap"><p class="rung">Step 6 - every place</p>
+<h2>Do that for every point and you have a surface</h2></div>
+
+<p>This is the same arithmetic repeated for each 500-foot square inside the two boxes. Move your cursor over the map to read the estimate anywhere.</p>
+
+<div class="fig">
+  <div class="controls">
+    <label>Year <input type="range" class="yearR" min="1996" max="2025" step="1"> <output class="yearO"></output></label>
+    <label>Power <input type="range" class="powR" min="0" max="8" step="0.5"> <output class="powO"></output></label>
+    <label><input type="checkbox" id="anchC"> Add the assumed anchor points</label>
+  </div>
+  <p class="figtitle">Estimated DNL between the monitors</p>
+  <p class="figsub">Inverse distance weighting, computed in your browser. The shading is an estimate. Only the dots are measurements.</p>
+  <svg id="map3" class="map" role="img" aria-label="Estimated noise surface"></svg>
+  <div class="legend"><span>45 DNL</span><span class="ramp" id="ramp3"></span><span>80 DNL</span>
+    <span><i style="width:10px;height:10px;border-radius:50%;background:#519ced;border:1px solid #666"></i>monitor (measured)</span>
+    <span><i style="width:9px;height:9px;transform:rotate(45deg);background:#fff;border:2px solid var(--s2)"></i>anchor (assumed)</span></div>
+</div>
+
+<p>With monitors only, a weighted average has two problems. It can never go above the loudest monitor or below the quietest one. And it has no idea where the airport is, so the runways themselves come out about as loud as the nearest neighborhood.</p>
+
+<p>Gabe's fix was to add points that aren't monitors: 90 DNL at the center of each airport, and 50 DNL at 13 points around the edges of the boxes. Tick the checkbox to see what they do. I think it's a reasonable move, and the code is upfront about it, but it's good to know that those 15 numbers are assumptions and they shape a lot of the map. He chose 90 by trying 80, 90, 100 and 110 and keeping the one with the lowest error.</p>
+
+<p>The project's final surfaces use kriging instead of inverse distance weighting. Kriging is also a weighted average of the monitors, but it sets the weights from the data. It first measures how quickly readings stop resembling each other as monitors get farther apart, then uses that curve to decide how much each monitor should count. The browser does the simpler method because it fits in ten lines. The kriging numbers in the next section come from R.</p>
+
+<div class="rungwrap"><p class="rung">Step 7 - back down to one monitor, then up again</p>
+<h2>How wrong is it?</h2></div>
+
+<p>There is no answer key for the space between monitors, so the test goes back down to one monitor. Hide it, estimate its reading from the others, and compare the estimate with what it measured. Then repeat for every monitor.</p>
+
+<div class="fig">
+  <div class="controls">
+    <label>Year <input type="range" class="yearR" min="1996" max="2025" step="1"> <output class="yearO"></output></label>
+    <label>Method <select id="methSel">
+      <option value="krige_refit">Kriging, refit (from R)</option>
+      <option value="krige">Kriging, original settings (from R)</option>
+      <option value="idw">Inverse distance (live, uses the power and anchor settings above)</option>
+    </select></label>
+  </div>
+  <p class="figtitle" id="scTitle"></p>
+  <p class="figsub">Each dot is one monitor, hidden and then estimated from the rest. A dot on the diagonal is a perfect guess. Below the line, the model guessed too low.</p>
+  <svg id="sc" viewBox="0 0 800 460" role="img" aria-label="Estimated versus measured DNL for each held-out monitor"></svg>
+</div>
+
+<p>The dots don't scatter evenly around the line. The loudest monitors sit below it and the quietest above. Monitor 28, O'Hare's loudest, is guessed about 9.5 DNL too low on average across 2010 to 2025, and Midway's 309, the quietest on average, about 8.6 too high. An average of your neighbors pulls every extreme back toward the middle. To be candid, that is the part I'd worry about for assessments, because the loudest parcels are the ones where the noise number matters most.</p>
+
+<p>Going back up, here is the same test for every year from 2010 to 2025.</p>
+
+<div class="fig">
+  <p class="figtitle">Typical miss when a monitor is held out, by year</p>
+  <p class="figsub">Root mean squared error in DNL. Lower is better. The inverse distance line follows the power and anchor settings above.</p>
+  <svg id="rm" viewBox="0 0 800 300" role="img" aria-label="Leave-one-out error by year"></svg>
+  <div class="legend">
+    <span><i style="width:18px;border-top:2px solid var(--s1)"></i>Kriging, refit</span>
+    <span><i style="width:18px;border-top:2px solid var(--s3)"></i>Kriging, original settings</span>
+    <span><i style="width:18px;border-top:2px solid var(--s2)"></i>Inverse distance</span>
+  </div>
+  <details><summary>Show the numbers</summary><table id="rmTbl"></table></details>
+</div>
+
+<p>The original report gave one error figure, 3.86 DNL, measured on each monitor's 2011 to 2019 average. The yearly surfaces were then built with the same settings and never tested one year at a time.</p>
+
+<p>Testing them year by year turned up something I didn't expect. Kriging has to fit a curve to the data before it can set its weights, and with the original settings that fit never settles. The software warns about it on nearly every run, and the curve ends up wherever the search happens to stop. The results looked fine anyway, until I corrected the location of monitors 32 and 35. That changed where the search stopped, and the 2019 error went from about 3.6 to about 4.9 with nothing else different. The teal line is the original settings at the corrected locations: 4.4 to 5.7 across the years, not much better than inverse distance.</p>
+
+<p>The blue line is the same method with the fit started from values taken from the data, wider distance bins and an exponential curve. It comes in at 3.6 to 4.1 for every year from 2015 to 2025, 4.3 in 2014, and 5.0 to 5.3 for 2010 to 2013, and it beats inverse distance in every year. I chose those settings after trying three curve shapes on three of the years, so I'd call it a reasonable repair and not a tuned final answer. The fit still throws warnings in some years, mostly the early ones plus 2020 and 2021.</p>
+
+<p>I don't have a confirmed reason for the weaker early years. There were fewer monitors then (44, against 49 to 54 later), so that is the first place I'd look.</p>
+
+<h2>What's in the repo</h2>
+
+<ul>
+  <li><code>ohare_sound.Rmd</code> is the analysis: it cleans the data, tunes both methods, builds a surface per year and joins the result to parcels. The parcel step needs the Assessor's database.</li>
+  <li><code>create_midway_data.R</code> holds the Midway readings, typed in from the city's quarterly reports, and geocodes the monitor addresses.</li>
+  <li><code>input/</code> has the files everything else reads: the original O'Hare and Midway readings, the old O'Hare boundary, the county outline, and the newer readings and locations pulled from the city's reports.</li>
+  <li><code>airport_sound_report.Rmd</code> and the PDF beside it are Gabe's write-up for the Assessor's office.</li>
+  <li><code>output/krig_demo/</code> has a PDF map of the kriging surface for each year.</li>
+  <li><code>fetch_report_readings.R</code> is new. It pulls readings for 2012 to 2014 and 2020 to 2025 out of the city's year-end reports, and reads monitor locations off the city's map. Its output is <code>input/anms_report_readings.csv</code> and <code>input/monitor_locations.csv</code>.</li>
+  <li><code>build_tutorial_data.R</code> is new. It builds the data behind this page from <code>input/</code> alone, including the year by year test, so it runs without database access: <code>Rscript build_tutorial_data.R</code>.</li>
+</ul>
+
+<h2>What I'd look at next</h2>
+
+<ul>
+  <li>The locations of monitors 32 and 35, and of the seven newer ones, are read off a map. The city has the real coordinates, and asking for them would settle it.</li>
+  <li>The 2021 to 2025 O'Hare figures come from December reports, which look preliminary. For 2020, where I can compare, they differ from the city's later history table by 0.1 to 0.4 DNL at about half the monitors.</li>
+  <li>The US DOT's National Transportation Noise Map has a modeled aviation layer for 2016 through 2022. It uses a slightly different measure (a 24-hour average with no night penalty), but it is the one independent surface I know of to check this one against.</li>
+  <li>Kriging also reports how uncertain each estimate is, and the project discards that. Keeping it would show which parcels sit near a monitor and which are far from all of them.</li>
+</ul>
+
+<p class="note">Monitor readings come from the Chicago Department of Aviation's Airport Noise Management System reports for <a href="https://www.flychicago.com/community/ORDnoise/ANMS/Pages/ANMSreports.aspx">O'Hare</a> and <a href="https://www.flychicago.com/community/MDWnoise/ANMS/Pages/ANMSreports.aspx">Midway</a>. Distances use the Illinois East state plane grid in feet, the same as the original analysis.</p>
+
+</main>
+<div id="tip"></div>
+
+<script src="data.js"></script>
+<script>
+(function () {
+"use strict";
+const N = window.NOISE;
+const NS = "http://www.w3.org/2000/svg";
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+function el(tag, attrs, parent, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const clear = (n) => { while (n.firstChild) n.removeChild(n.firstChild); };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const INK = css("--ink"), INK2 = css("--ink2"), GRID = css("--grid"), AXIS = css("--axis"),
+      S1 = css("--s1"), S2 = css("--s2"), S3 = css("--s3"), FLAG = css("--flag");
+
+// ---- data ----
+const mon = {}; N.monitors.forEach((m) => { mon[m.site] = m; });
+const byYear = {}, bySite = {}, srcOf = {};
+// a monitor's location can change: each location row has optional from / to years
+const locRows = {}; N.locations.forEach((l) => { (locRows[l.site] = locRows[l.site] || []).push(l); });
+function locOf(site, year) {
+  const rows = locRows[site];
+  for (let i = 0; i < rows.length; i++) if ((rows[i].from == null || year >= rows[i].from) && (rows[i].to == null || year <= rows[i].to)) return rows[i];
+  return rows[rows.length - 1];
+}
+N.readings.forEach((r) => {
+  (srcOf[r.site] = srcOf[r.site] || {})[r.year] = r.source;
+  (byYear[r.year] = byYear[r.year] || {})[r.site] = r.noise;
+  (bySite[r.site] = bySite[r.site] || {})[r.year] = r.noise;
+});
+const YEARS = []; for (let y = 1996; y <= 2025; y++) YEARS.push(y);
+const VAL_YEARS = []; for (let y = 2010; y <= 2025; y++) VAL_YEARS.push(y);
+const apName = { ohare: "O'Hare", midway: "Midway" };
+const flagged = (site, year) => srcOf[site] && srcOf[site][year] === "computed";
+const FLAGTXT = "Computed from the 12 monthly values. The city printed no correct annual figure.";
+const label = (s) => apName[mon[s].airport] + " monitor " + s;
+const where = (s) => mon[s].address ? mon[s].address.replace(" 1/2", "\u00BD")
+  : (mon[s].community || "") + (mon[s].loc_estimated ? " (location read off the city's map)" : "");
+
+const state = { year: 2019, site: "304", power: 2, anchors: false, method: "krige_refit",
+                probe: { x: 1128000, y: 1880000 } };
+
+// ---- color: one hue, light to dark ----
+const RAMP = ["#cce3fd","#b6d5f8","#9dc8f7","#84b9f3","#6aabf1","#519ced","#338ced","#257de0","#2370cd","#1b64be","#1757ac","#0f4a96","#0e3d7e"]
+  .map((h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)));
+const LO = 45, HI = 80;
+function rgb(v) {
+  const t = Math.max(0, Math.min(1, (v - LO) / (HI - LO))) * (RAMP.length - 1);
+  const i = Math.min(RAMP.length - 2, Math.floor(t)), f = t - i;
+  return RAMP[i].map((c, k) => Math.round(c + (RAMP[i + 1][k] - c) * f));
+}
+const color = (v) => "rgb(" + rgb(v).join(",") + ")";
+["#ramp1", "#ramp2", "#ramp3"].forEach((id) => {
+  const stops = []; for (let v = LO; v <= HI; v += 5) stops.push(color(v));
+  $(id).style.background = "linear-gradient(90deg," + stops.join(",") + ")";
+});
+
+// ---- the model ----
+function points(year, withAnchors) {
+  const pts = Object.keys(byYear[year] || {}).map((s) => { const l = locOf(s, year); return { x: l.x, y: l.y, v: byYear[year][s], site: s }; });
+  if (withAnchors) N.anchors.forEach((a) => pts.push({ x: a.x, y: a.y, v: a.noise, anchor: true }));
+  return pts;
+}
+function idw(x, y, pts, p, skip) {
+  let num = 0, den = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const q = pts[i]; if (q === skip) continue;
+    const d = Math.hypot(q.x - x, q.y - y);
+    if (d === 0) return q.v;
+    const w = Math.pow(d, -p); num += w * q.v; den += w;
+  }
+  return num / den;
+}
+function looIdw(year) {
+  const pts = points(year, state.anchors);
+  return pts.filter((q) => !q.anchor).map((q) => ({ site: q.site, actual: q.v, pred: idw(q.x, q.y, pts, state.power, q) }));
+}
+const rmse = (rows) => Math.sqrt(rows.reduce((s, r) => s + (r.pred - r.actual) * (r.pred - r.actual), 0) / rows.length);
+
+// ---- tooltip ----
+const tip = $("#tip");
+function showTip(evt, html) {
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const w = tip.offsetWidth, x = Math.min(window.innerWidth - w - 8, evt.clientX + 14);
+  tip.style.left = Math.max(8, x) + "px"; tip.style.top = (evt.clientY + 14) + "px";
+}
+const hideTip = () => { tip.style.opacity = 0; };
+function hover(node, htmlFn) {
+  node.addEventListener("mousemove", (e) => showTip(e, htmlFn(e)));
+  node.addEventListener("mouseleave", hideTip);
+}
+
+// ---- maps ----
+const allXY = N.boxes.ohare.concat(N.boxes.midway);
+const PAD = 4000;
+const X0 = Math.min.apply(null, allXY.map((p) => p[0])) - PAD, X1 = Math.max.apply(null, allXY.map((p) => p[0])) + PAD;
+const Y0 = Math.min.apply(null, allXY.map((p) => p[1])) - PAD, Y1 = Math.max.apply(null, allXY.map((p) => p[1])) + PAD;
+const MW = 600, SC = MW / (X1 - X0), MH = Math.round((Y1 - Y0) * SC);
+const px = (x) => (x - X0) * SC, py = (y) => (Y1 - y) * SC;
+const pathOf = (ring) => "M" + ring.map((p) => px(p[0]).toFixed(1) + " " + py(p[1]).toFixed(1)).join("L") + "Z";
+const airportsXY = N.anchors.filter((a) => a.kind === "airport");
+
+function makeMap(id, opt) {
+  const svg = $(id);
+  svg.setAttribute("viewBox", "0 0 " + MW + " " + MH);
+  const defs = el("defs", {}, svg);
+  const cp = el("clipPath", { id: id.slice(1) + "clip" }, defs);
+  el("path", { d: pathOf(N.boxes.ohare) + pathOf(N.boxes.midway) }, cp);
+  const cv = el("clipPath", { id: id.slice(1) + "view" }, defs);
+  el("rect", { x: 0, y: 0, width: MW, height: MH }, cv);
+  el("rect", { x: 0, y: 0, width: MW, height: MH, fill: "#f4f4f2", rx: 6 }, svg);
+  const ctx = el("g", { "clip-path": "url(" + id + "view)" }, svg);
+  N.county.forEach((r) => el("path", { d: pathOf(r), fill: "#ffffff", stroke: AXIS, "stroke-width": 1 }, ctx));
+  const img = opt.surface ? el("image", { x: 0, y: 0, width: MW, height: MH, preserveAspectRatio: "none",
+    "clip-path": "url(" + id + "clip)" }, svg) : null;
+  [N.boxes.ohare, N.boxes.midway].forEach((r) => el("path", { d: pathOf(r), fill: opt.surface ? "none" : "rgba(37,125,224,0.04)", stroke: AXIS, "stroke-width": 1 }, svg));
+  N.contour.forEach((r) => el("path", { d: pathOf(r), fill: "none", stroke: INK2, "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg));
+  // scale bar, 5 miles
+  const sb = 5 * 5280 * SC;
+  el("path", { d: "M16 " + (MH - 18) + "h" + sb, stroke: INK2, "stroke-width": 2 }, svg);
+  el("text", { x: 16, y: MH - 24 }, svg, "5 miles");
+  el("text", { x: MW - 12, y: 22, "text-anchor": "end", "font-style": "italic" }, svg, "Lake Michigan");
+  el("text", { x: 14, y: MH * 0.52, "font-style": "italic" }, svg, "DuPage County");
+  const layer = el("g", {}, svg);
+  const top = el("g", { "pointer-events": "none" }, svg);
+  airportsXY.forEach((a) => {
+    const g = el("g", { transform: "translate(" + px(a.x) + "," + py(a.y) + ")" }, top);
+    el("path", { d: "M-7 0H7M0 -7V7", stroke: "#fff", "stroke-width": 4.5 }, g);
+    el("path", { d: "M-7 0H7M0 -7V7", stroke: INK, "stroke-width": 2 }, g);
+    el("text", { x: 0, y: -13, "text-anchor": "middle", class: "strong", "paint-order": "stroke", stroke: "#fff", "stroke-width": 3.5 }, g,
+      a.site === "ohare" ? "O'Hare" : "Midway");
+  });
+  const over = el("g", {}, svg);
+  let canvas = null;
+  if (opt.surface) { canvas = document.createElement("canvas"); }
+
+  function toData(evt) {
+    const r = svg.getBoundingClientRect();
+    return { x: X0 + (evt.clientX - r.left) / r.width * (X1 - X0), y: Y1 - (evt.clientY - r.top) / r.height * (Y1 - Y0) };
+  }
+  if (opt.probe) {
+    let drag = false;
+    const set = (e) => { state.probe = toData(e); render(); };
+    svg.style.cursor = "crosshair"; svg.style.touchAction = "none";
+    svg.addEventListener("pointerdown", (e) => { drag = true; svg.setPointerCapture(e.pointerId); set(e); });
+    svg.addEventListener("pointermove", (e) => { if (drag) set(e); });
+    svg.addEventListener("pointerup", () => { drag = false; });
+  }
+  if (opt.surface) {
+    svg.addEventListener("mousemove", (e) => {
+      if (e.target.closest && e.target.closest(".mon")) return;
+      const d = toData(e), pts = points(state.year, state.anchors);
+      if (!pts.length) return;
+      const inside = [N.boxes.ohare, N.boxes.midway].some((r) => inRing(d.x, d.y, r));
+      if (!inside) { hideTip(); return; }
+      showTip(e, "Estimated <b>" + idw(d.x, d.y, pts, state.power).toFixed(1) + " DNL</b><br>" + state.year + ", not a measurement");
+    });
+    svg.addEventListener("mouseleave", hideTip);
+  }
+
+  function draw() {
+    const pts = points(state.year, opt.surface && state.anchors);
+    if (opt.surface) {
+      const cell = 500, w = Math.ceil((X1 - X0) / cell), h = Math.ceil((Y1 - Y0) / cell);
+      canvas.width = w; canvas.height = h;
+      const c = canvas.getContext("2d"), im = c.createImageData(w, h);
+      if (pts.length) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+        const v = idw(X0 + (i + 0.5) * cell, Y1 - (j + 0.5) * cell, pts, state.power), k = (j * w + i) * 4, col = rgb(v);
+        im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255;
+      }
+      c.putImageData(im, 0, 0);
+      img.setAttribute("href", canvas.toDataURL());
+    }
+    clear(layer); clear(over);
+    if (opt.probe && pts.length) {
+      const P = state.probe, ws = pts.map((q) => ({ q: q, w: Math.pow(Math.max(1, Math.hypot(q.x - P.x, q.y - P.y)), -state.power) }));
+      const tot = ws.reduce((s, a) => s + a.w, 0);
+      ws.forEach((a) => { const share = a.w / tot;
+        if (share > 0.01) el("line", { x1: px(P.x), y1: py(P.y), x2: px(a.q.x), y2: py(a.q.y), stroke: S2,
+          "stroke-width": Math.max(0.75, share * 14), "stroke-linecap": "round", opacity: 0.75 }, layer); });
+    }
+    pts.forEach((q) => {
+      if (q.anchor) {
+        const big = q.v > 60, h = big ? 8 : 4.5;
+        const g = el("rect", { x: px(q.x) - h, y: py(q.y) - h, width: 2 * h, height: 2 * h, fill: big ? "none" : "#fff", stroke: S2, "stroke-width": 2,
+          transform: "rotate(45 " + px(q.x) + " " + py(q.y) + ")", class: "mon" }, layer);
+        hover(g, () => "<b>Assumed " + q.v + " DNL</b><br>An anchor point added by the analysis, not a monitor");
+        return;
+      }
+      const sel = q.site === state.site;
+      const c = el("circle", { cx: px(q.x), cy: py(q.y), r: sel ? 8 : 6, fill: color(q.v), stroke: "#fff", "stroke-width": 2, class: "mon" }, layer);
+      el("circle", { cx: px(q.x), cy: py(q.y), r: sel ? 9.5 : 7, fill: "none", stroke: sel ? INK : "rgba(0,0,0,0.35)", "stroke-width": sel ? 2 : 0.75, "pointer-events": "none" }, layer);
+      el("circle", { cx: px(q.x), cy: py(q.y), r: 14, fill: "transparent", class: "mon" }, layer)
+        .addEventListener("click", (e) => { e.stopPropagation(); state.site = q.site; render(); });
+      const hit = layer.lastChild;
+      hit.addEventListener("pointerdown", (e) => e.stopPropagation());
+      hover(hit, () => "<b>" + label(q.site) + "</b><br>" + where(q.site) + "<br>" + state.year + ": <b>" + q.v.toFixed(1) + " DNL</b>" +
+        (flagged(q.site, state.year) ? "<br>" + FLAGTXT : ""));
+      if (sel) el("text", { x: px(q.x) + 13, y: py(q.y) + 4, class: "strong", "paint-order": "stroke", stroke: "#fff", "stroke-width": 3, "pointer-events": "none" }, over,
+        q.site + ": " + q.v.toFixed(1));
+    });
+    if (!pts.length) el("text", { x: MW / 2, y: MH / 2, "text-anchor": "middle" }, over, "No readings for " + state.year);
+    if (opt.probe) {
+      const P = state.probe, g = el("g", { transform: "translate(" + px(P.x) + "," + py(P.y) + ")", "pointer-events": "none" }, over);
+      el("circle", { r: 9, fill: INK, stroke: "#fff", "stroke-width": 2.5 }, g);
+      el("circle", { r: 3, fill: "#fff" }, g);
+    }
+  }
+  return draw;
+}
+function inRing(x, y, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+
+// ---- axes helper ----
+function frame(svg, o) {
+  clear(svg);
+  const x = (v) => o.l + (v - o.x0) / (o.x1 - o.x0) * (o.w - o.l - o.r);
+  const y = (v) => o.h - o.b - (v - o.y0) / (o.y1 - o.y0) * (o.h - o.t - o.b);
+  o.yt.forEach((v) => {
+    el("line", { x1: o.l, x2: o.w - o.r, y1: y(v), y2: y(v), stroke: v === o.y0 ? AXIS : GRID, "stroke-width": 1 }, svg);
+    el("text", { x: o.l - 8, y: y(v) + 4, "text-anchor": "end" }, svg, v);
+  });
+  o.xt.forEach((v) => el("text", { x: x(v), y: o.h - o.b + 18, "text-anchor": "middle" }, svg, v));
+  if (o.yl) el("text", { x: o.l - 34, y: o.t - 10 }, svg, o.yl);
+  if (o.xl) el("text", { x: (o.l + o.w - o.r) / 2, y: o.h - 4, "text-anchor": "middle" }, svg, o.xl);
+  return { x: x, y: y };
+}
+const linePath = (pairs, f) => pairs.map((p, i) => (i ? "L" : "M") + f.x(p[0]).toFixed(1) + " " + f.y(p[1]).toFixed(1)).join("");
+// split a series into runs of consecutive years so gaps stay gaps
+function runs(site) {
+  const out = []; let cur = [];
+  YEARS.forEach((yr) => { const v = bySite[site][yr];
+    if (v == null) { if (cur.length) out.push(cur); cur = []; } else cur.push([yr, v]); });
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+// ---- step 2: time series ----
+function drawTs() {
+  const svg = $("#ts"), s = state.site;
+  const f = frame(svg, { w: 800, h: 320, l: 44, r: 70, t: 24, b: 30, x0: 1996, x1: 2025, y0: 40, y1: 80,
+    yt: [40, 50, 60, 70, 80], xt: [1996, 2000, 2005, 2010, 2015, 2020, 2025], yl: "DNL" });
+  el("line", { x1: f.x(1996), x2: f.x(2025), y1: f.y(65), y2: f.y(65), stroke: INK2, "stroke-width": 1, "stroke-dasharray": "4 4" }, svg);
+  el("text", { x: f.x(2025) + 6, y: f.y(65) + 16 }, svg, "FAA 65");
+  el("line", { x1: f.x(state.year), x2: f.x(state.year), y1: f.y(40), y2: f.y(80), stroke: AXIS, "stroke-width": 1 }, svg);
+  el("text", { x: f.x(state.year), y: f.y(80) - 6, "text-anchor": "middle" }, svg, state.year);
+  N.monitors.filter((m) => m.airport === mon[s].airport && m.site !== s).forEach((m) =>
+    runs(m.site).forEach((r) => el("path", { d: linePath(r, f), fill: "none", stroke: "#d4d4d4", "stroke-width": 1 }, svg)));
+  const rs = runs(s);
+  rs.forEach((r) => { el("path", { d: linePath(r, f), fill: "none", stroke: S1, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    if (r.length === 1) el("circle", { cx: f.x(r[0][0]), cy: f.y(r[0][1]), r: 3, fill: S1 }, svg); });
+  const last = rs[rs.length - 1][rs[rs.length - 1].length - 1];
+  el("circle", { cx: f.x(last[0]), cy: f.y(last[1]), r: 4, fill: S1, stroke: "#fff", "stroke-width": 2 }, svg);
+  el("text", { x: f.x(last[0]) + 8, y: f.y(last[1]) - 8, class: "strong" }, svg, last[1].toFixed(1));
+  if (flagged(s, 2013))
+    el("circle", { cx: f.x(2013), cy: f.y(bySite[s][2013]), r: 5, fill: "#fff", stroke: FLAG, "stroke-width": 2 }, svg);
+  const vNow = bySite[s][state.year];
+  if (vNow != null) el("circle", { cx: f.x(state.year), cy: f.y(vNow), r: 4, fill: S1, stroke: "#fff", "stroke-width": 2 }, svg);
+  const cross = el("g", { opacity: 0 }, svg);
+  const cl = el("line", { y1: f.y(40), y2: f.y(80), stroke: INK2, "stroke-width": 1 }, cross);
+  const cd = el("circle", { r: 4.5, fill: S1, stroke: "#fff", "stroke-width": 2 }, cross);
+  const hit = el("rect", { x: 44, y: 24, width: 800 - 44 - 70, height: 320 - 24 - 30, fill: "transparent" }, svg);
+  hit.style.cursor = "pointer";
+  const yearAt = (e) => { const r = svg.getBoundingClientRect();
+    return Math.max(1996, Math.min(2025, Math.round(1996 + ((e.clientX - r.left) / r.width * 800 - 44) / (800 - 44 - 70) * 29))); };
+  hit.addEventListener("mousemove", (e) => { const yr = yearAt(e), v = bySite[s][yr];
+    cross.setAttribute("opacity", 1); cl.setAttribute("x1", f.x(yr)); cl.setAttribute("x2", f.x(yr));
+    if (v != null) { cd.setAttribute("cx", f.x(yr)); cd.setAttribute("cy", f.y(v)); cd.setAttribute("opacity", 1); } else cd.setAttribute("opacity", 0);
+    showTip(e, "<b>" + yr + "</b><br>" + (v != null ? v.toFixed(1) + " DNL" + (flagged(s, yr) ? "<br>" + FLAGTXT : "") : "no reading")); });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
+  hit.addEventListener("click", (e) => { state.year = yearAt(e); render(); });
+  $("#tsTitle").textContent = label(s) + ", " + where(s);
+}
+
+// ---- step 4: heatmap ----
+const meanOf = (s) => { const v = Object.values(bySite[s]); return v.reduce((a, b) => a + b, 0) / v.length; };
+const ROWS = ["ohare", "midway"].map((ap) => N.monitors.filter((m) => m.airport === ap).map((m) => m.site).sort((a, b) => meanOf(b) - meanOf(a)));
+function drawHeat() {
+  const svg = $("#heat"), cw = 23, ch = 13, L = 86, T = 22, gap = 22;
+  const H = T + (ROWS[0].length + ROWS[1].length) * ch + gap + 8, W = L + YEARS.length * cw + 8;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H); clear(svg);
+  YEARS.forEach((yr, i) => { if (yr % 2 === 0) el("text", { x: L + i * cw + cw / 2, y: 14, "text-anchor": "middle", class: yr === state.year ? "strong" : "" }, svg, yr); });
+  let y = T;
+  ROWS.forEach((sites, g) => {
+    el("text", { x: 0, y: y + 10, class: "strong" }, svg, g ? "Midway" : "O'Hare");
+    sites.forEach((s) => {
+      el("text", { x: L - 6, y: y + 10.5, "text-anchor": "end", class: s === state.site ? "strong" : "", "font-size": 10.5 }, svg, s);
+      YEARS.forEach((yr, i) => {
+        const v = bySite[s][yr]; if (v == null) return;
+        const r = el("rect", { x: L + i * cw + 1, y: y + 1, width: cw - 2, height: ch - 2, fill: color(v), rx: 1.5 }, svg);
+        r.style.cursor = "pointer";
+        r.addEventListener("click", () => { state.site = s; state.year = yr; render(); });
+        hover(r, () => "<b>" + label(s) + "</b><br>" + yr + ": <b>" + v.toFixed(1) + " DNL</b>" + (flagged(s, yr) ? "<br>" + FLAGTXT : ""));
+      });
+      if (s === state.site) el("rect", { x: L, y: y, width: YEARS.length * cw, height: ch, fill: "none", stroke: INK, "stroke-width": 1.25, "pointer-events": "none" }, svg);
+      y += ch;
+    });
+    if (g === 1) { const i = YEARS.indexOf(2013);
+      el("rect", { x: L + i * cw, y: y - sites.length * ch - 1, width: cw, height: sites.length * ch + 2, fill: "none", stroke: FLAG, "stroke-width": 2, "pointer-events": "none" }, svg); }
+    y += gap;
+  });
+  const i = YEARS.indexOf(state.year);
+  el("rect", { x: L + i * cw, y: T - 2, width: cw, height: y - gap - T + 4, fill: "none", stroke: INK, "stroke-width": 1.25, "pointer-events": "none" }, svg);
+}
+
+// ---- step 5: the arithmetic at the pin ----
+function drawProbe() {
+  const pts = points(state.year, false), P = state.probe, tbl = $("#probeTbl");
+  if (!pts.length) { $("#probeEst").textContent = "-"; tbl.innerHTML = ""; $("#probeNote").textContent = "No readings for " + state.year + "."; return; }
+  const ws = pts.map((q) => { const d = Math.max(1, Math.hypot(q.x - P.x, q.y - P.y)); return { q: q, d: d, w: Math.pow(d, -state.power) }; });
+  const tot = ws.reduce((s, a) => s + a.w, 0);
+  ws.sort((a, b) => b.w - a.w);
+  $("#probeEst").textContent = (ws.reduce((s, a) => s + a.w * a.q.v, 0) / tot).toFixed(1);
+  const top = ws.slice(0, 5), rest = 1 - top.reduce((s, a) => s + a.w / tot, 0);
+  tbl.innerHTML = "<tr><th>Monitor</th><th>Miles away</th><th>Reading</th><th>Weight</th></tr>" +
+    top.map((a) => "<tr><td>" + a.q.site + "</td><td>" + (a.d / 5280).toFixed(1) + "</td><td>" + a.q.v.toFixed(1) + "</td><td>" + (100 * a.w / tot).toFixed(0) + "%</td></tr>").join("") +
+    "<tr><td>Other " + (ws.length - 5) + " monitors</td><td></td><td></td><td>" + (100 * rest).toFixed(0) + "%</td></tr>";
+  $("#probeNote").textContent = "Weight is 1 / distance^" + state.power + ", scaled so the weights add to 100%. " + state.year + " readings, monitors only.";
+}
+
+// ---- step 7: held-out scatter and error by year ----
+function looRows(year, method) {
+  if (method === "idw") return looIdw(year);
+  return N.folds.filter((r) => r.year === year).map((r) => ({ site: r.site, actual: r.actual, pred: r[method] }));
+}
+function drawScatter() {
+  const svg = $("#sc"), ok = VAL_YEARS.indexOf(state.year) >= 0;
+  const f = frame(svg, { w: 800, h: 460, l: 200, r: 200, t: 24, b: 46, x0: 40, x1: 80, y0: 40, y1: 80,
+    yt: [40, 50, 60, 70, 80], xt: [40, 50, 60, 70, 80], yl: "Estimated", xl: "Measured DNL" });
+  el("line", { x1: f.x(40), y1: f.y(40), x2: f.x(80), y2: f.y(80), stroke: AXIS, "stroke-width": 1.5 }, svg);
+  const mname = state.method === "krige_refit" ? "kriging, refit" : state.method === "krige" ? "kriging, original settings"
+    : "inverse distance, power " + state.power + (state.anchors ? ", with anchors" : "");
+  if (!ok) { el("text", { x: 400, y: 200, "text-anchor": "middle" }, svg, "The test covers 2010 to 2025. Pick a year in that range.");
+    $("#scTitle").textContent = "Estimated against measured, " + state.year; return; }
+  const rows = looRows(state.year, state.method);
+  rows.forEach((r) => {
+    const sel = r.site === state.site;
+    const c = el("circle", { cx: f.x(r.actual), cy: f.y(Math.max(40, Math.min(80, r.pred))), r: sel ? 7 : 5,
+      fill: mon[r.site].airport === "ohare" ? S1 : S2, stroke: sel ? INK : "#fff", "stroke-width": 2, class: "mon" }, svg);
+    c.addEventListener("click", () => { state.site = r.site; render(); });
+    hover(c, () => "<b>" + label(r.site) + "</b><br>Measured " + r.actual.toFixed(1) + "<br>Estimated " + r.pred.toFixed(1) +
+      "<br>Miss " + (r.pred - r.actual > 0 ? "+" : "") + (r.pred - r.actual).toFixed(1));
+    if (sel) el("text", { x: f.x(r.actual) + 10, y: f.y(r.pred) + 4, class: "strong", "paint-order": "stroke", stroke: "#fff", "stroke-width": 3 }, svg, r.site);
+  });
+  el("circle", { cx: 620, cy: 40, r: 5, fill: S1 }, svg); el("text", { x: 632, y: 44 }, svg, "O'Hare monitors");
+  el("circle", { cx: 620, cy: 60, r: 5, fill: S2 }, svg); el("text", { x: 632, y: 64 }, svg, "Midway monitors");
+  el("text", { x: f.x(78), y: f.y(79) + 4, "text-anchor": "end" }, svg, "guessed too high");
+  el("text", { x: f.x(80) - 4, y: f.y(41), "text-anchor": "end" }, svg, "guessed too low");
+  $("#scTitle").textContent = state.year + ", " + mname + ": typical miss " + rmse(rows).toFixed(2) + " DNL across " + rows.length + " monitors";
+}
+function drawRmse() {
+  const svg = $("#rm"), nY = VAL_YEARS.length - 1, last = VAL_YEARS[nY];
+  const f = frame(svg, { w: 800, h: 300, l: 44, r: 170, t: 24, b: 30, x0: 2010, x1: last, y0: 0, y1: 8,
+    yt: [0, 2, 4, 6, 8], xt: VAL_YEARS.filter((y) => y % 5 === 0), yl: "DNL" });
+  const fromR = (m) => VAL_YEARS.map((yr) => [yr, N.validation.find((v) => v.year === yr && v.method === m).rmse]);
+  const kr = fromR("krige_refit"), ko = fromR("krige"), id = VAL_YEARS.map((yr) => [yr, rmse(looIdw(yr))]);
+  const nn = VAL_YEARS.map((yr) => N.validation.find((v) => v.year === yr && v.method === "krige").n);
+  if (VAL_YEARS.indexOf(state.year) >= 0) el("line", { x1: f.x(state.year), x2: f.x(state.year), y1: f.y(0), y2: f.y(8), stroke: AXIS }, svg);
+  const series = [[ko, S3, "Kriging, original"], [id, S2, "Inverse distance"], [kr, S1, "Kriging, refit"]];
+  series.forEach((s) => {
+    el("path", { d: linePath(s[0], f), fill: "none", stroke: s[1], "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    el("circle", { cx: f.x(last), cy: f.y(s[0][nY][1]), r: 4, fill: s[1], stroke: "#fff", "stroke-width": 2 }, svg);
+  });
+  // end labels, spread apart so they never overlap
+  const labs = series.map((s) => ({ y: f.y(s[0][nY][1]) + 4, t: s[2] + " " + s[0][nY][1].toFixed(1) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 15) labs[i].y = labs[i - 1].y + 15;
+  labs.forEach((l) => el("text", { x: f.x(last) + 10, y: l.y, class: "strong" }, svg, l.t));
+  const cross = el("line", { y1: f.y(0), y2: f.y(8), stroke: INK2, opacity: 0 }, svg);
+  const hit = el("rect", { x: 30, y: 24, width: 800 - 30 - 160, height: 300 - 54, fill: "transparent" }, svg);
+  hit.style.cursor = "pointer";
+  const at = (e) => { const r = svg.getBoundingClientRect();
+    return Math.max(0, Math.min(nY, Math.round(((e.clientX - r.left) / r.width * 800 - 44) / (800 - 44 - 170) * nY))); };
+  hit.addEventListener("mousemove", (e) => { const i = at(e);
+    cross.setAttribute("x1", f.x(2010 + i)); cross.setAttribute("x2", f.x(2010 + i)); cross.setAttribute("opacity", 1);
+    showTip(e, "<b>" + (2010 + i) + "</b>, " + nn[i] + " monitors<br>Kriging, refit " + kr[i][1].toFixed(2) + "<br>Kriging, original " + ko[i][1].toFixed(2) + "<br>Inverse distance " + id[i][1].toFixed(2)); });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("opacity", 0); hideTip(); });
+  hit.addEventListener("click", (e) => { state.year = 2010 + at(e); render(); });
+  $("#rmTbl").innerHTML = "<tr><th>Year</th><th>Monitors</th><th>Kriging, refit</th><th>Kriging, original settings</th><th>Inverse distance (current settings)</th></tr>" +
+    VAL_YEARS.map((yr, i) => "<tr><td>" + yr + "</td><td>" + nn[i] + "</td><td>" + kr[i][1].toFixed(2) + "</td><td>" + ko[i][1].toFixed(2) + "</td><td>" + id[i][1].toFixed(2) + "</td></tr>").join("");
+}
+
+// ---- wire up ----
+const sel = $("#siteSel");
+["ohare", "midway"].forEach((ap) => { const og = document.createElement("optgroup"); og.label = apName[ap];
+  N.monitors.filter((m) => m.airport === ap).sort((a, b) => a.site - b.site).forEach((m) => { const o = document.createElement("option");
+    o.value = m.site; o.textContent = m.site + (m.address ? " - " + m.address.replace(" 1/2", "\u00BD") : ""); og.appendChild(o); });
+  sel.appendChild(og); });
+sel.addEventListener("change", () => { state.site = sel.value; render(); });
+$$(".yearR").forEach((r) => r.addEventListener("input", () => { state.year = +r.value; render(); }));
+$$(".powR").forEach((r) => r.addEventListener("input", () => { state.power = +r.value; render(); }));
+$("#anchC").addEventListener("change", (e) => { state.anchors = e.target.checked; render(); });
+$("#methSel").addEventListener("change", (e) => { state.method = e.target.value; render(); });
+
+if (location.hash === "#anchors") { state.anchors = true; state.method = "idw"; }
+const maps = [makeMap("#map1", {}), makeMap("#map2", { probe: true }), makeMap("#map3", { surface: true })];
+let queued = false;
+function render() {
+  if (queued) return; queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    sel.value = state.site; $("#anchC").checked = state.anchors; $("#methSel").value = state.method;
+    $$(".yearR").forEach((r) => { r.value = state.year; }); $$(".yearO").forEach((o) => { o.textContent = state.year; });
+    $$(".powR").forEach((r) => { r.value = state.power; }); $$(".powO").forEach((o) => { o.textContent = state.power; });
+    drawTs(); drawHeat(); maps.forEach((d) => d()); drawProbe(); drawScatter(); drawRmse();
+  });
+}
+render();
+})();
+</script>
+</body>
+</html>
